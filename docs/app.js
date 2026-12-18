@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const token=null;
 const labels={held:'Захватили',lost:'Потеряли',failed:'Не взяли',war:'Осада',unknown:'Итог неизвестен',plan:'Цель'};
-const colors={held:'#287757',lost:'#873f60',failed:'#a64035',war:'#a46423',unknown:'#7b5d42',plan:'#345f93',none:'#294451'};
+
 const today=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
 let data,active,tab='map',cx=500,cy=500,z=1,editing=null,drag=null,dragged=false,linkValues={};
 function el(tag,txt,parent){const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(parent)parent.append(n);return n;}
@@ -31,6 +31,7 @@ function drawAxes(){
 function hist(id){return data.events.filter(e=>e.cityId===id);}
 function ownership(id){return hist(id).find(e=>e.kind==='held'||e.kind==='lost')?.kind;}
 function paint(id){return ownership(id)||hist(id)[0]?.kind||'none';}
+function territoryState(id){return ownership(id)==='held'?'ours':hist(id).some(e=>e.kind==='held'||e.kind==='lost')?'past':'other';}
 function status(id){return ({held:'У нас',lost:'Потеряли'})[ownership(id)]||labels[paint(id)]||'Без записи';}
 function match(c){const q=$('q').value.trim().toLocaleLowerCase().replace(/[,;\s]+/g,' ');return (!$('lv').value||Number($('lv').value)===c.lv)&&[c.name,c.id,c.x+' '+c.y].some(k=>String(k).toLocaleLowerCase().includes(q));}
 function focus(c){active=c;editing=null;cx=c.x;cy=1000-c.y;z=3.4;render();}
@@ -44,14 +45,20 @@ function view(){
 function draw(){
   const layer=$('marks'), borders=$('borders');layer.replaceChildren();borders.replaceChildren();
   const shown=new Map(data.cities.filter(match).map(c=>[c.id,c]));
+  const pointsById=new Map(data.cities.map(c=>[c.id,c]));
   for(const p of data.polygons){
-    const c=shown.get(p.cityId);if(!c)continue;
-    const shape=svg('polygon',{points:p.points.map(([x,y])=>x+','+(1000-y)).join(' '),fill:colors[paint(c.id)],'fill-opacity':'.27',stroke:c===active?'#fff5b4':'#e5c884','stroke-width':c===active?2.5:1.4,'vector-effect':'non-scaling-stroke',class:'boundary'},borders);
-    shape.onclick=()=>{if(!dragged){active=c;editing=null;render();}};
+    const c=pointsById.get(p.cityId);if(!c)continue;
+    const points=p.points.map(([x,y])=>x+','+(1000-y)).join(' '), state=territoryState(c.id);
+    const region=svg('g',{'data-city':c.id,'data-ownership':state,class:'territory'+(c===active?' territory-active':'')},borders);
+    svg('polygon',{points,class:'territory-fill'},region);
+    if(state==='past')svg('polygon',{points,fill:'url(#previously-held)',class:'territory-hatch'},region);
+    svg('polygon',{points,class:'territory-edge','vector-effect':'non-scaling-stroke'},region);
+    svg('polygon',{points,class:'territory-trim','vector-effect':'non-scaling-stroke'},region);
+    region.onclick=()=>{if(!dragged){active=c;editing=null;render();}};
   }
   for(const c of shown.values()){
     const s=1/Math.pow(z,.7), isActive=c===active;
-    const g=svg('g',{transform:'translate('+c.x+' '+(1000-c.y)+') scale('+s+')',class:'marker is-'+paint(c.id)+(isActive?' is-active':''),role:'button',tabindex:'0','aria-label':c.name},layer);
+    const g=svg('g',{transform:'translate('+c.x+' '+(1000-c.y)+') scale('+s+')',class:'marker is-'+territoryState(c.id)+(isActive?' is-active':''),'data-city':c.id,role:'button',tabindex:'0','aria-label':c.name},layer);
     svg('title',{},g).textContent=c.name+' · '+status(c.id);
     if(c.lv<7)svg('use',{href:'#castle',x:0,y:-4,class:'city-icon'},g);
     else svg('text',{x:0,y:0,fill:'#b27a2f',class:'rank','font-size':19,'text-anchor':'middle'},g).textContent=c.id===7000?'♛':'♜';
@@ -121,7 +128,7 @@ function showCity(){
 }
 function render(){
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
-  $('map').hidden=tab!=='map';$('table').hidden=tab==='map';$('geo').hidden=tab!=='map';
+  $('map').hidden=tab!=='map';$('territoryLegend').hidden=tab!=='map';$('table').hidden=tab==='map';$('geo').hidden=tab!=='map';
   if(tab==='map')draw();else drawList();showCity();
 }
 function zoom(f){z=Math.max(1,Math.min(14,z*f));draw();}
@@ -131,7 +138,8 @@ async function init(){
     $('title').textContent=data.name;$('mode').textContent=({owner:'Владелец',edit:'Редактирование',read:'Только просмотр'})[data.role];
     $('links').hidden=true;$('logout').hidden=false;$('board').hidden=false;
     const covered=new Set(data.polygons.map(p=>p.cityId)).size;
-    $('geo').textContent=covered?'Контуры: '+covered+' объектов. Источник: '+data.source+'.':'Показаны координаты городов. Точные игровые границы пока не подключены.';
+    $('geo').textContent=covered?'Границы сверены с игрой: '+covered+' из '+data.cities.length+' объектов. В остальных местах пока только метки.':'Показаны метки городов. Границы пока не добавлены.';
+    $('verified').hidden=!covered;
     drawAxes();for(const c of data.cities)svg('circle',{cx:c.x,cy:1000-c.y,r:c.lv===7?10:7,fill:c.lv===7?'#926044':'#596478'},$('radarCities'));render();
   }catch(e){if(token)$('msg').textContent=e.message;else{$('intro').hidden=false;$('name').focus();}}
 }
@@ -177,6 +185,11 @@ $('radarSvg').onclick=e=>{
  const r=e.currentTarget.getBoundingClientRect();
  cx=Math.max(0,Math.min(1000,(e.clientX-r.left)/r.width*1000));cy=Math.max(0,Math.min(1000,(e.clientY-r.top)/r.height*1000));
  z=Math.max(3.4,z);draw();
+};
+$('verified').onclick=()=>{
+ const points=data.polygons.flatMap(p=>p.points),xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+ if(!points.length)return;
+ cx=(Math.min(...xs)+Math.max(...xs))/2;cy=1000-(Math.min(...ys)+Math.max(...ys))/2;z=3.1;tab='map';render();
 };
 $('fit').onclick=()=>{cx=cy=500;z=1;tab='map';render();};
 $('world').addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY<0?1.19:1/1.19);},{passive:false});

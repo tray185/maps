@@ -21,12 +21,25 @@ a{color:#654a2d}
 #map .marker .city-name{font-weight:750;paint-order:stroke;stroke:#28394c;stroke-width:.7}
 #map .marker.is-active .city-sign{stroke:#fff1b7;stroke-width:1.5}
 #map .marker .city-icon{opacity:.98;pointer-events:none}
-#map .marker.is-held .city-sign{fill:#385d35}
-#map .marker.is-lost .city-sign{fill:#75444a}
-#map .marker.is-war .city-sign{fill:#805838}
 #geo{padding:4px 7px;background:#f6ead1;border-radius:5px;width:fit-content}
 .history{border-left-color:#ac7246}.actions{gap:8px}#tabs{padding:5px 0}
 #radar{position:absolute;top:11px;right:11px;width:110px;margin:0;padding:4px;border:2px solid #6f432c;border-radius:6px;background:linear-gradient(#b3774d,#8c5534);box-shadow:inset 0 0 0 1px #edbd89,0 2px 5px #584127a8;color:#fff6de;font-size:12px;text-align:center;text-shadow:0 1px #4e3221}
 #radar svg{width:98px;height:98px;margin-top:3px;border:1px solid #805338;border-radius:4px;background:#f4dfb6;cursor:crosshair}
 #radar svg:active{cursor:crosshair}
 @media(max-width:850px){#radar{width:77px;right:6px;top:6px}#radar svg{width:65px;height:65px}}
+
+/* Territory colors represent only this browser's manual clan journal. */
+.territory-legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;font-weight:650;margin:0 0 8px}
+.territory-legend span{display:inline-flex;gap:5px;align-items:center}
+.swatch{width:20px;height:13px;border:1px solid #625645;border-radius:2px;background:#d7c6a9}
+.swatch.ours{background:#75ad87}
+.swatch.past{background:repeating-linear-gradient(141deg,#d7c6a9 0 4px,#8d7e66 4px 6px,#d7c6a9 6px 9px)}
+.territory{cursor:pointer;--territory:#d7c6a9}
+.territory[data-ownership=ours]{--territory:#75ad87}
+.territory-fill{fill:var(--territory)}
+.territory-hatch,.territory-edge,.territory-trim{pointer-events:none}
+.territory-edge{fill:none;stroke:#675c45;stroke-width:3.2;stroke-linejoin:miter}
+.territory-trim{fill:none;stroke:#fff4d7;stroke-width:1;stroke-linejoin:miter}
+.territory:hover .territory-trim,.territory-active .territory-trim{stroke:#fff;stroke-width:2}
+#map .marker.is-ours .city-sign{fill:#385d35}
+#map .marker.is-past .city-sign{stroke:#f6dfa9;stroke-dasharray:2 1.4}

@@ -7,7 +7,7 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
  const files={'/maps/':['index.html','text/html'],'/maps/app.js':['app.js','application/javascript'],'/maps/local-vault.js':['local-vault.js','application/javascript'],'/maps/atlas-skin.css':['atlas-skin.css','text/css'],'/maps/geography.json':['geography.json','application/json']};
  const requests=[];
  const server=createServer((req,res)=>{
-   requests.push(req.url);const f=files[req.url];
+   requests.push(req.url);const f=files[req.url.split("?")[0]];
    if(!f){res.writeHead(404).end();return;}
    res.writeHead(200,{'Content-Type':f[1]+'; charset=utf-8'}).end(readFileSync(join(__dirname,'docs',f[0])));
  }).listen(0,'127.0.0.1');
@@ -30,7 +30,19 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   assert.match(await p.locator('header').evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
   assert.ok(await p.locator('.city-icon').count()>80);
   await p.locator('#q').fill('2004');
-  await write('held','Captured safely');await write('lost','Lost safely');
+  assert.equal(await p.locator('#borders .territory').count(),4,'search must not remove surrounding boundaries');
+  const territory=p.locator('#borders [data-city="2004"]');
+  assert.equal(await territory.getAttribute('data-ownership'),'other');
+  const before=await territory.locator('.territory-fill').evaluate(el=>getComputedStyle(el).fill);
+  await write('held','Captured safely');
+  assert.equal(await territory.getAttribute('data-ownership'),'ours');
+  assert.notEqual(await territory.locator('.territory-fill').evaluate(el=>getComputedStyle(el).fill),before);
+  await write('lost','Lost safely');
+  assert.equal(await territory.getAttribute('data-ownership'),'past');
+  assert.equal(await territory.locator('.territory-fill').evaluate(el=>getComputedStyle(el).fill),before);
+  assert.equal(await territory.locator('.territory-hatch').getAttribute('fill'),'url(#previously-held)');
+  await p.getByRole('button',{name:'Границы городов'}).click();
+  assert.ok(await p.locator('#world').evaluate(el=>el.viewBox.baseVal.width<1000));
   await p.getByRole('button',{name:'Править'}).first().click();await p.locator('#eventNote').fill('Corrected loss');
   await p.getByRole('button',{name:'Сохранить правку'}).click();
   await p.locator('.history').getByText('Corrected loss',{exact:true}).waitFor();
