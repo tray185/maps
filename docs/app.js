@@ -218,6 +218,7 @@ let stage='name';
 function setLoginStage(next,requireCode=false){
   stage=next;
   $('passStep').hidden=next==='name';$('confirmStep').hidden=next!=='register';
+  if(next==='name')$('rememberLogin').checked=false;
   $('name').readOnly=next!=='name';$('back').hidden=next==='name';$('createKeyStep').hidden=!requireCode;
   $('password').required=next!=='name';$('confirmPass').required=next==='register';$('key').required=next==='register'&&requireCode;
   $('password').autocomplete=next==='register'?'new-password':'current-password';
@@ -238,8 +239,10 @@ $('clanForm').onsubmit=async e=>{
     }
     const password=$('password').value;
     if(stage==='register'&&password!==$('confirmPass').value){$('loginError').textContent='Пароли не совпадают.';return;}
-    await req('/api/clan/'+stage,'POST',{name,password,key:$('key').value});
+    const remember=$('rememberLogin').checked;
+    const reply=await (await req('/api/clan/'+stage,'POST',{name,password,key:$('key').value,remember})).json();
     $('password').value='';$('confirmPass').value='';$('key').value='';$('intro').hidden=true;await init();
+    if(remember&&!reply.remembered)$('msg').textContent='Браузер не смог запомнить вход. Журнал открыт.';
   }catch(e){$('loginError').textContent=e.message;}finally{button.disabled=false;}
 };
 $('logout').onclick=async()=>{try{await req('/api/clan/logout','POST',{});location.reload();}catch(e){$('msg').textContent=e.message;}};
@@ -295,4 +298,11 @@ $('cancelImport').onclick=()=>{
   atlasVault.cancelImport();$('cancelImport').hidden=true;$('name').value='';$('password').value='';setLoginStage('name');
 };
 window.addEventListener('hashchange',()=>location.reload());
-$('intro').hidden=false;
+(async()=>{
+  try{
+    const reply=await (await req('/api/clan/restore','POST',{})).json();
+    if(reply.restored){await init();return;}
+  }catch{}
+  finally{$('restoring').hidden=true;}
+  $('intro').hidden=false;$('name').focus();
+})();

@@ -20,13 +20,17 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   const p=await context.newPage();
   const errors=[];p.on('pageerror',e=>errors.push(e.message));
   async function name(page,n){await page.goto(url);await page.locator('#name').fill(n);await page.getByRole('button',{name:'Продолжить'}).click();}
-  async function create(page,n,pw=password){await name(page,n);await page.locator('#password').fill(pw);await page.locator('#confirmPass').fill(pw);await page.getByRole('button',{name:'Создать карту'}).click();await page.locator('#title').getByText(n,{exact:true}).waitFor();}
+  async function create(page,n,pw=password,remember=false){await name(page,n);await page.locator('#password').fill(pw);await page.locator('#confirmPass').fill(pw);if(remember)await page.locator('#rememberLogin').check();await page.getByRole('button',{name:'Создать карту'}).click();await page.locator('#title').getByText(n,{exact:true}).waitFor();}
   async function write(kind,note){
    await p.locator('#eventKind').selectOption(kind);await p.locator('#eventNote').fill(note);
    await p.getByRole('button',{name:'Добавить в журнал'}).click();
    await p.locator('.history').getByText(note,{exact:true}).waitFor();
   }
-  await create(p,'Test Clan A');
+  await create(p,'Test Clan A',password,true);
+  await p.reload();await p.locator('#title').getByText('Test Clan A',{exact:true}).waitFor();
+  assert.equal(await p.locator('#intro').isVisible(),false);
+  await p.locator('#logout').click();await p.locator('#name').waitFor();
+  await name(p,'Test Clan A');await p.locator('#password').fill(password);await p.getByRole('button',{name:'Войти'}).click();await p.locator('#title').getByText('Test Clan A',{exact:true}).waitFor();
   assert.match(await p.locator('header').evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
   assert.ok(await p.locator('.city-icon').count()>80);
   await p.locator('#q').fill('2004');

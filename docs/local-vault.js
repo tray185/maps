@@ -18,6 +18,103 @@ globalThis.atlasVault=(()=>{
    if(result.length<min||result.length>max||b64(result)!==t)err('Повреждённый архив.');
    return result;
  };
+
+ const rememberPointer=prefix+'remember/device-token', rememberDB='emberwing.atlas.remember.v1';
+ let generation=0;
+ function rememberToken(){return localStorage.getItem(rememberPointer);}
+ function useRemember(mode,op){
+   return new Promise((resolve,reject)=>{
+     let settled=false,db=null,tx=null;
+     const finish=(error,result)=>{
+       if(settled)return;
+       settled=true;clearTimeout(timer);
+       if(error){try{tx?.abort();}catch{}}
+       db?.close();
+       if(error)reject(error);else resolve(result);
+     };
+     const timer=setTimeout(()=>finish(Error('Trusted-browser storage did not respond')),1800);
+     try{
+       const open=indexedDB.open(rememberDB,1);
+       open.onupgradeneeded=()=>{if(!open.result.objectStoreNames.contains('device'))open.result.createObjectStore('device');};
+       open.onerror=()=>finish(open.error||Error('Cannot open trusted-browser storage'));
+       open.onblocked=()=>finish(Error('Trusted-browser storage is blocked'));
+       open.onsuccess=()=>{
+         if(settled){open.result.close();return;}
+         db=open.result;
+         db.onversionchange=()=>finish(Error('Trusted-browser storage changed'));
+         try{
+           tx=db.transaction('device',mode);
+           const req=op(tx.objectStore('device'));
+           tx.oncomplete=()=>finish(null,req.result);
+           tx.onerror=tx.onabort=()=>finish(tx.error||req.error||Error('Trusted-browser storage error'));
+         }catch(e){finish(e);}
+       };
+     }catch(e){finish(e);}
+   });
+ }
+ function authLock(fn){return locked(rememberPointer,fn);}
+ function forgetPointer(token){
+   try{
+     if(token===undefined||rememberToken()===token)localStorage.removeItem(rememberPointer);
+     return token===undefined?!rememberToken():rememberToken()!==token;
+   }catch{return false;}
+ }
+ async function forgetLogin(){
+   const revoked=forgetPointer();
+   try{await useRemember('readwrite',store=>store.delete('current'));return true;}
+   catch{return revoked;}
+ }
+ async function trustLogin(active,wanted,version){
+   return authLock(async()=>{
+     if(generation!==version||session!==active)return false;
+     if(!wanted){
+       try{if(!rememberToken())return false;}catch{}
+     }
+     const revoked=forgetPointer();
+     if(!wanted||!revoked){await forgetLogin();return false;}
+     const token=b64(bytes(18));
+     try{
+       // The current PBKDF2-derived AES key is already nonextractable. Store
+       // the structured-cloned CryptoKey, never the entered password.
+       await useRemember('readwrite',store=>store.put({token,clan:active.name,salt:active.salt,key:active.key},'current'));
+       if(generation!==version||session!==active||parse(read(active.name)).salt!==active.salt)return false;
+       localStorage.setItem(rememberPointer,token);
+       return rememberToken()===token;
+     }catch{return false;}
+   }).catch(()=>false);
+ }
+ async function restoreLogin(){
+   const version=generation;
+   return authLock(async()=>{
+     if(session||incoming||version!==generation)return false;
+     let token, record;
+     try{
+       token=rememberToken();
+       if(!token)return false;
+       record=await useRemember('readonly',store=>store.get('current'));
+     }catch{return false;}
+     // A temporarily unavailable map is not evidence that the stored key failed.
+     try{await geography();}catch{return false;}
+     let restored,current;
+     try{
+       if(record?.token!==token||typeof record.clan!=='string'||
+         record.key?.type!=='secret'||record.key.extractable!==false||
+         record.key.algorithm?.name!=='AES-GCM')throw Error('Invalid remembered key');
+       current=read(record.clan);
+       const parsed=parse(current);
+       if(parsed.clan!==record.clan||parsed.salt!==record.salt)throw Error('Remembered key expired');
+       restored=await unlockWithKey(current,record.key);
+     }catch{
+       forgetPointer(token);
+       try{await useRemember('readwrite',store=>store.delete('current'));}catch{}
+       return false;
+     }
+     if(session||incoming||version!==generation||rememberToken()!==token||read(record.clan)!==current)return false;
+     session=restored;
+     return true;
+   }).catch(()=>false);
+ }
+
  const aad=(name,salt)=>utf.encode('emberwing-atlas/v1/'+salt+'/'+norm(name));
  const storageKey=name=>prefix+norm(name);
  function nameOf(raw){
@@ -45,7 +142,11 @@ globalThis.atlasVault=(()=>{
    return raw;
  }
  async function unlock(raw,password){
-   const t=parse(raw),key=await derive(password,t.salt);
+   const t=parse(raw);
+   return unlockWithKey(raw,await derive(password,t.salt));
+ }
+ async function unlockWithKey(raw,key){
+   const t=parse(raw);
    let v;
    try{
      const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(t.iv,12,12),additionalData:aad(t.clan,t.salt)},key,un64(t.data,17,1_850_000));
@@ -83,11 +184,13 @@ globalThis.atlasVault=(()=>{
  const list=()=>[...session.value.events].sort((a,b)=>b.day.localeCompare(a.day)||b.id-a.id);
  function requireOpen(){if(!session)err('Введите название клана и пароль.');}
  async function request(url,method,payload){
+   if(url==='/api/clan/restore')return {ok:true,restored:await restoreLogin()};
    if(url==='/api/clan/check'){
      const n=nameOf(payload.name);
      return {registered:!!read(n)||!!(incoming&&norm(incoming.name)===norm(n)),requireCode:false};
    }
    if(url==='/api/clan/register'){
+     const version=++generation;
      const n=nameOf(payload.name),password=payload.password;
      if(typeof password!=='string'||[...password].length<6||utf.encode(password).length>256)err('Нужно не менее 6 символов, максимум 256 байт.');
      if(incoming)err('Сначала завершите импорт или отмените его.');
@@ -99,9 +202,10 @@ globalThis.atlasVault=(()=>{
        if(read(n))err('Клан уже есть в этом браузере. Войдите с паролем.');
        save(n,raw);session={name:n,salt,key,value,raw};
      });
-     return {ok:true};
+     return {ok:true,remembered:await trustLogin(session,payload.remember===true,version)};
    }
    if(url==='/api/clan/login'){
+     const version=++generation;
      const n=nameOf(payload.name),password=payload.password;
      const imported=incoming&&norm(incoming.name)===norm(n)?incoming:null;
      if(imported){
@@ -121,9 +225,15 @@ globalThis.atlasVault=(()=>{
        const raw=read(n);if(!raw)err('Клана нет в этом браузере. Импортируйте архив или создайте карту.');
        session=await unlock(raw,password);
      }
+     return {ok:true,remembered:await trustLogin(session,payload.remember===true,version)};
+   }
+   if(url==='/api/clan/logout'){
+     generation++;session=null;incoming=null;
+     if(!await authLock(forgetLogin).catch(()=>false)){
+       err('Не удалось удалить сохранённый вход. Очистите данные этого сайта в настройках браузера.');
+     }
      return {ok:true};
    }
-   if(url==='/api/clan/logout'){session=null;incoming=null;return {ok:true};}
    requireOpen();
    if(url==='/api/clan/password'){
      const active=session, p=payload;
@@ -136,7 +246,10 @@ globalThis.atlasVault=(()=>{
        const salt=b64(bytes(16)),key=await derive(p.next,salt),raw=await encrypt(active.name,salt,key,value);
        if(session!==active||read(active.name)!==active.raw)err('Журнал изменён в другой вкладке. Войдите заново.');
        save(active.name,raw);
+       generation++;
        session={name:active.name,salt,key,value,raw};
+       forgetPointer();
+       await authLock(forgetLogin).catch(()=>false);
        return {ok:true};
      });
    }
