@@ -4,7 +4,7 @@ const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 const {createServer}=require('node:http'), {once}=require('node:events');
 const {readFileSync}=require('node:fs'), {join}=require('node:path');
 test('static atlas: edit, reopen, isolate, reject wrong password, import encrypted backup without API',async()=>{
- const files={'/maps/':['index.html','text/html'],'/maps/app.js':['app.js','application/javascript'],'/maps/local-vault.js':['local-vault.js','application/javascript'],'/maps/geography.json':['geography.json','application/json']};
+ const files={'/maps/':['index.html','text/html'],'/maps/app.js':['app.js','application/javascript'],'/maps/local-vault.js':['local-vault.js','application/javascript'],'/maps/atlas-skin.css':['atlas-skin.css','text/css'],'/maps/geography.json':['geography.json','application/json']};
  const requests=[];
  const server=createServer((req,res)=>{
    requests.push(req.url);const f=files[req.url];
@@ -27,6 +27,8 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
    await p.locator('.history').getByText(note,{exact:true}).waitFor();
   }
   await create(p,'Test Clan A');
+  assert.match(await p.locator('header').evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
+  assert.ok(await p.locator('.city-icon').count()>80);
   await p.locator('#q').fill('2004');
   await write('held','Captured safely');await write('lost','Lost safely');
   await p.getByRole('button',{name:'Править'}).first().click();await p.locator('#eventNote').fill('Corrected loss');

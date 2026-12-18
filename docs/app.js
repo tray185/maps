@@ -24,8 +24,8 @@ function links(){
 function drawAxes(){
   const a=$('axes');
   for(let i=0;i<=1000;i+=100){
-    svg('text',{x:i,y:1020,fill:'#f2dfb6','font-size':14,'text-anchor':'middle'},a).textContent=i;
-    svg('text',{x:-8,y:1005-i,fill:'#f2dfb6','font-size':14,'text-anchor':'end'},a).textContent=i;
+    svg('text',{x:i,y:1020,fill:'#506784','font-size':14,'text-anchor':'middle'},a).textContent=i;
+    svg('text',{x:-8,y:1005-i,fill:'#506784','font-size':14,'text-anchor':'end'},a).textContent=i;
   }
 }
 function hist(id){return data.events.filter(e=>e.cityId===id);}
@@ -38,6 +38,7 @@ function view(){
   const r=$('world').getBoundingClientRect(),aspect=r.height>0?r.width/r.height:1;
   const h=1070/z*Math.max(1,1/aspect),w=h*aspect;
   $('world').setAttribute('viewBox',[cx-w/2,cy-h/2,w,h].join(' '));
+  if($('radarView'))for(const [k,v] of Object.entries({x:Math.max(0,cx-w/2),y:Math.max(0,cy-h/2),width:Math.max(0,Math.min(1000,cx+w/2)-Math.max(0,cx-w/2)),height:Math.max(0,Math.min(1000,cy+h/2)-Math.max(0,cy-h/2))}))$('radarView').setAttribute(k,v);
   return {w,h};
 }
 function draw(){
@@ -50,12 +51,18 @@ function draw(){
   }
   for(const c of shown.values()){
     const s=1/Math.pow(z,.7), isActive=c===active;
-    const g=svg('g',{transform:'translate('+c.x+' '+(1000-c.y)+') scale('+s+')',class:'marker',role:'button',tabindex:'0','aria-label':c.name},layer);
+    const g=svg('g',{transform:'translate('+c.x+' '+(1000-c.y)+') scale('+s+')',class:'marker is-'+paint(c.id)+(isActive?' is-active':''),role:'button',tabindex:'0','aria-label':c.name},layer);
     svg('title',{},g).textContent=c.name+' · '+status(c.id);
-    svg('circle',{r:isActive?15:11,fill:colors[paint(c.id)],stroke:isActive?'#ffdead':'#f6ead0','stroke-width':isActive?3:1.5},g);
-    svg('text',{x:0,y:4,fill:'#fff','font-size':12,'font-weight':700,'text-anchor':'middle','pointer-events':'none'},g).textContent=c.lv===7?'♜':c.lv;
-    if(z>3||isActive){svg('text',{x:0,y:-20,fill:'#fff1d2',stroke:'#27352a','stroke-width':3,'paint-order':'stroke', 'font-size':16,'text-anchor':'middle','pointer-events':'none'},g).textContent=c.name;}
-    const pick=()=>{if(!dragged){active=c;editing=null;render();}};g.onclick=pick;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();}};
+    if(c.lv<7)svg('use',{href:'#castle',x:0,y:-4,class:'city-icon'},g);
+    else svg('text',{x:0,y:0,fill:'#b27a2f',class:'rank','font-size':19,'text-anchor':'middle'},g).textContent=c.id===7000?'♛':'♜';
+    const showName=z>2.65||isActive, name=showName?c.name:'', w=showName?Math.min(238,Math.max(22,name.length*6+19)):14;
+    const label=svg('g',{transform:'translate('+(-w/2)+' 10)'},g);
+    svg('rect',{x:0,y:0,width:w,height:13,rx:4,fill:'#33465b',stroke:'#9baac0','stroke-width':.85,class:'city-sign'},label);
+    if(c.lv<7){
+      svg('rect',{x:0,y:0,width:13,height:13,rx:3,fill:'#a27242',stroke:'#e8be79','stroke-width':.85},label);
+      svg('text',{x:6.5,y:9.6,fill:'#fff1d9','text-anchor':'middle','font-size':8,'font-weight':750,class:'rank'},label).textContent=c.lv;
+    }
+    if(showName)svg('text',{x:c.lv<7?16:4,y:9.4,fill:'#fff7ed','font-size':8.9,class:'city-name'},label).textContent=name;    const pick=()=>{if(!dragged){active=c;editing=null;render();}};g.onclick=pick;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();}};
   }
   view();
 }
@@ -125,7 +132,7 @@ async function init(){
     $('links').hidden=true;$('logout').hidden=false;$('board').hidden=false;
     const covered=new Set(data.polygons.map(p=>p.cityId)).size;
     $('geo').textContent=covered?'Контуры: '+covered+' объектов. Источник: '+data.source+'.':'Показаны координаты городов. Точные игровые границы пока не подключены.';
-    drawAxes();render();
+    drawAxes();for(const c of data.cities)svg('circle',{cx:c.x,cy:1000-c.y,r:c.lv===7?10:7,fill:c.lv===7?'#926044':'#596478'},$('radarCities'));render();
   }catch(e){if(token)$('msg').textContent=e.message;else{$('intro').hidden=false;$('name').focus();}}
 }
 let stage='name';
@@ -166,6 +173,11 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.
 $('q').oninput=()=>{const found=data.cities.filter(match);if(found.length===1){const c=found[0];active=c;editing=null;cx=c.x;cy=1000-c.y;z=3.4;}render();};
 $('lv').onchange=render;
 $('plus').onclick=()=>zoom(1.5);$('minus').onclick=()=>zoom(1/1.5);
+$('radarSvg').onclick=e=>{
+ const r=e.currentTarget.getBoundingClientRect();
+ cx=Math.max(0,Math.min(1000,(e.clientX-r.left)/r.width*1000));cy=Math.max(0,Math.min(1000,(e.clientY-r.top)/r.height*1000));
+ z=Math.max(3.4,z);draw();
+};
 $('fit').onclick=()=>{cx=cy=500;z=1;tab='map';render();};
 $('world').addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY<0?1.19:1/1.19);},{passive:false});
 $('world').onpointerdown=e=>{dragged=false;drag=[e.clientX,e.clientY,cx,cy];};

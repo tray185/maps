@@ -1,0 +1,32 @@
+/* Visual reference: rendered Emberwing winter world map, including a city at X731 / Y777.
+   The snow and trees are decorative; only verified polygons count as territorial borders. */
+:root{color-scheme:light;--wood:#9c5e39;--wood-dark:#583420;--cream:#fff0d0;--ink:#4a3428}
+body{background:#e8d3ad;color:var(--ink)}
+main{max-width:1640px}
+header{margin-bottom:13px;border-radius:12px;background:repeating-linear-gradient(#ffffff00 0 11px,#582c203d 11px 12px),linear-gradient(#bc8053,#8c4e31);border:2px solid #6f432c;padding:11px 16px;box-shadow:inset 0 0 0 2px #e3a671,0 3px 8px #57382457}
+.kicker{color:#f9dfae;text-shadow:0 1px #392519}
+h1,h2{font-family:Georgia,serif;font-weight:700}
+header h1,header .dim{color:#fff3dc;text-shadow:0 2px #6d3d28,1px 0 #6d3d28}
+#msg:empty{display:none}.dim,.map-note{color:#6b5142}
+.intro,aside,#table,details{background:linear-gradient(160deg,#fff1d2,#ecdaad);border:2px solid #aa7348;box-shadow:inset 0 0 0 2px #f7e7c3,0 3px 8px #6e503532}
+button,input,textarea,select{background:#fff7e2;border-color:#a47551;color:#493026}
+label{color:#5f4530}
+button{background:linear-gradient(#c59161,#a96d44);color:#fff8df;text-shadow:0 1px #462d1c;box-shadow:0 2px 0 #805438,inset 0 1px #ffe0aa85;font-weight:650}
+button:hover,button:focus-visible{border-color:#704b30;filter:brightness(1.09)}
+button.active,.primary{background:linear-gradient(#8cb465,#628943);border-color:#4a652f;color:#fff9de}
+a{color:#654a2d}
+#map{position:relative;border:3px solid #9a6547;border-radius:11px;background:#d9e7f2;box-shadow:0 4px 16px #684c3452}
+#map .marker{filter:drop-shadow(0 1px 1.1px #34485b80)}
+#map .marker .rank{paint-order:stroke;stroke:#593317;stroke-width:1.75}
+#map .marker .city-name{font-weight:750;paint-order:stroke;stroke:#28394c;stroke-width:.7}
+#map .marker.is-active .city-sign{stroke:#fff1b7;stroke-width:1.5}
+#map .marker .city-icon{opacity:.98;pointer-events:none}
+#map .marker.is-held .city-sign{fill:#385d35}
+#map .marker.is-lost .city-sign{fill:#75444a}
+#map .marker.is-war .city-sign{fill:#805838}
+#geo{padding:4px 7px;background:#f6ead1;border-radius:5px;width:fit-content}
+.history{border-left-color:#ac7246}.actions{gap:8px}#tabs{padding:5px 0}
+#radar{position:absolute;top:11px;right:11px;width:110px;margin:0;padding:4px;border:2px solid #6f432c;border-radius:6px;background:linear-gradient(#b3774d,#8c5534);box-shadow:inset 0 0 0 1px #edbd89,0 2px 5px #584127a8;color:#fff6de;font-size:12px;text-align:center;text-shadow:0 1px #4e3221}
+#radar svg{width:98px;height:98px;margin-top:3px;border:1px solid #805338;border-radius:4px;background:#f4dfb6;cursor:crosshair}
+#radar svg:active{cursor:crosshair}
+@media(max-width:850px){#radar{width:77px;right:6px;top:6px}#radar svg{width:65px;height:65px}}
