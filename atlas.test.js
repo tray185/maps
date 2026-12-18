@@ -7,7 +7,7 @@ const {tmpdir}=require('node:os');const {join}=require('node:path');
 test('multi-clan capture, loss, re-capture, correction, export and link revocation',async()=>{
  const folder=mkdtempSync(join(tmpdir(),'atlas-check-')),file=join(folder,'test.sqlite');
  let server,url;
- async function boot(){server=makeServer({dbPath:file,createKey:'test-only-creation-key'}).listen(0,'127.0.0.1');await once(server,'listening');url='http://127.0.0.1:'+server.address().port;}
+ async function boot(){server=makeServer({dbPath:file,legacyCreate:true,createKey:'test-only-creation-key'}).listen(0,'127.0.0.1');await once(server,'listening');url='http://127.0.0.1:'+server.address().port;}
  async function stop(){await new Promise(r=>server.close(r));server=null;}
  await boot();
  async function api(path,token,method='GET',body){let headers={};if(token)headers.Authorization='Bearer '+token;if(body)headers['Content-Type']='application/json';return fetch(url+path,{method,headers,body:body?JSON.stringify(body):undefined});}

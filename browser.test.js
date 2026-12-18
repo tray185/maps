@@ -16,12 +16,17 @@ test('real browser: empty second clan, capture and loss, edit, read-only and pol
   browser=await chromium.launch(process.env.ATLAS_CHROMIUM?{executablePath:process.env.ATLAS_CHROMIUM}:{});
   const p=await browser.newPage({viewport:{width:1250,height:850}});
   const errors=[];p.on('pageerror',e=>errors.push(e.message));
-  await p.goto(home);await p.locator('#name').fill('Test Clan A');
-  await p.getByRole('button',{name:'Создать карту'}).click();
+  async function register(page,name){
+    await page.goto(home);await page.locator('#name').fill(name);await page.getByRole('button',{name:'Продолжить'}).click();
+    await page.locator('#password').fill('Test password 2026!');await page.locator('#confirmPass').fill('Test password 2026!');await page.getByRole('button',{name:'Создать карту'}).click();
+    await page.locator('#title').getByText(name,{exact:true}).waitFor();
+  }
+  await register(p,'Test Clan A');
+  await p.getByText('Управление ссылками',{exact:true}).click();p.on('dialog',d=>d.accept());
+  await p.getByRole('button',{name:'Новая ссылка просмотра'}).click();
+  await p.getByRole('button',{name:'Новая ссылка редактора'}).click();
   const readLink=await p.locator('#link-read').inputValue(),editLink=await p.locator('#link-edit').inputValue();
   assert.ok(!readLink.includes('Test')&&readLink!==editLink);
-  await p.getByRole('link',{name:'Открыть карту владельца'}).click();
-  await p.locator('#title').getByText('Test Clan A',{exact:true}).waitFor();
   await p.locator('#q').fill('2004');await p.locator('#eventKind').waitFor();
   assert.equal(await p.locator('#borders polygon').getAttribute('points'),'595,125 601,125 601,121 595,121');
   await p.locator('#eventNote').fill('Первая запись');
@@ -44,9 +49,11 @@ test('real browser: empty second clan, capture and loss, edit, read-only and pol
   await ed.getByRole('button',{name:'Править'}).first().click();await ed.locator('#eventNote').fill('Дата перепроверена');
   await ed.getByRole('button',{name:'Сохранить правку'}).click();
   await ed.locator('.history').getByText('Дата перепроверена',{exact:true}).waitFor();
-  const q=await browser.newPage();await q.goto(home);await q.locator('#name').fill('Test Clan B');
-  await q.getByRole('button',{name:'Создать карту'}).click();await q.getByRole('link',{name:'Открыть карту владельца'}).click();
-  await q.locator('#title').getByText('Test Clan B',{exact:true}).waitFor();
+  await p.getByRole('button',{name:'Выйти'}).click();await p.locator('#name').fill('  test clan a  ');await p.getByRole('button',{name:'Продолжить'}).click();
+  await p.locator('#password').fill('Incorrect password!');await p.getByRole('button',{name:'Войти'}).click();await p.locator('#loginError').getByText('Неверное название клана или пароль.').waitFor();
+  await p.locator('#password').fill('Test password 2026!');await p.getByRole('button',{name:'Войти'}).click();await p.locator('#title').getByText('Test Clan A',{exact:true}).waitFor();
+  await p.locator('#q').fill('2004');await p.locator('.history').getByText('Дата перепроверена',{exact:true}).waitFor();
+  const q=await browser.newPage();await register(q,'Test Clan B');
   await q.getByRole('button',{name:'Журнал',exact:true}).click();
   await q.locator('#table').getByText('Нет записей по выбранным условиям.').waitFor();
   assert.deepEqual(errors,[]);

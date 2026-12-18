@@ -121,22 +121,47 @@ function render(){
 }
 function zoom(f){z=Math.max(1,Math.min(14,z*f));draw();}
 async function init(){
-  if(!token){$('intro').hidden=false;return;}
   try{
     data=await (await req('/api/map')).json();
     $('title').textContent=data.name;$('mode').textContent=({owner:'Владелец',edit:'Редактирование',read:'Только просмотр'})[data.role];
-    $('links').hidden=data.role!=='owner';$('board').hidden=false;
+    $('links').hidden=data.role!=='owner';$('logout').hidden=!!token;$('board').hidden=false;
     const covered=new Set(data.polygons.map(p=>p.cityId)).size;
     $('geo').textContent=covered?'Контуры: '+covered+' объектов. Источник: '+data.source+'.':'Показаны координаты городов. Точные игровые границы пока не подключены.';
     drawAxes();render();
-  }catch(e){$('msg').textContent=e.message;}
+  }catch(e){if(token)$('msg').textContent=e.message;else{$('intro').hidden=false;$('name').focus();}}
 }
-$('create').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{
-  const result=await (await req('/api/maps','POST',{name:$('name').value,key:$('key').value})).json();
-  $('intro').replaceChildren();el('h2','Карта создана', $('intro'));el('p','Сохраните ссылку владельца. Ссылки ниже больше не показываются автоматически.', $('intro'));
-  $('intro').append($('generated'));linkValues=result;links();
-  const a=el('a','Открыть карту владельца',$('intro'));a.href=route(result.owner);
-}catch(e){$('msg').textContent=e.message;button.disabled=false;}};
+let stage='name';
+function setLoginStage(next,requireCode=false){
+  stage=next;
+  $('passStep').hidden=next==='name';$('confirmStep').hidden=next!=='register';
+  $('name').readOnly=next!=='name';$('back').hidden=next==='name';$('createKeyStep').hidden=!requireCode;
+  $('password').required=next!=='name';$('confirmPass').required=next==='register';$('key').required=next==='register'&&requireCode;
+  $('password').autocomplete=next==='register'?'new-password':'current-password';
+  $('loginTitle').textContent=next==='register'?'Создать карту клана':'Вход в атлас';
+  $('passLabel').textContent=next==='register'?'Придумайте пароль (от 12 символов)':'Пароль клана';
+  $('proceed').textContent=next==='register'?'Создать карту':next==='login'?'Войти':'Продолжить';
+  $('loginError').textContent='';
+  $(next==='name'?'name':'password').focus();
+}
+$('back').onclick=()=>{$('password').value='';$('confirmPass').value='';$('key').value='';setLoginStage('name');};
+$('clanForm').onsubmit=async e=>{
+  e.preventDefault();const button=$('proceed');button.disabled=true;$('loginError').textContent='';
+  try{
+    const name=$('name').value;
+    if(document.documentElement.hasAttribute('data-static')){
+      $('loginError').textContent='Вход по паролю ещё не подключён к этому адресу.';return;
+    }
+    if(stage==='name'){
+      const x=await (await req('/api/clan/check','POST',{name})).json();
+      setLoginStage(x.registered?'login':'register',x.requireCode===true);return;
+    }
+    const password=$('password').value;
+    if(stage==='register'&&password!==$('confirmPass').value){$('loginError').textContent='Пароли не совпадают.';return;}
+    await req('/api/clan/'+stage,'POST',{name,password,key:$('key').value});
+    $('password').value='';$('confirmPass').value='';$('key').value='';$('intro').hidden=true;await init();
+  }catch(e){$('loginError').textContent=e.message;}finally{button.disabled=false;}
+};
+$('logout').onclick=async()=>{try{await req('/api/clan/logout','POST',{});location.reload();}catch(e){$('msg').textContent=e.message;}};
 document.querySelectorAll('[data-renew],[data-revoke]').forEach(b=>b.onclick=async()=>{
   if(!confirm('Старая ссылка перестанет открывать карту. Продолжить?'))return;
   b.disabled=true;const scope=b.dataset.renew||b.dataset.revoke;
@@ -154,4 +179,4 @@ for(const event of ['pointerup','pointercancel'])window.addEventListener(event,(
 window.addEventListener('resize',()=>{if(data&&tab==='map')view();});
 $('csv').onclick=async()=>{try{const r=await req('/api/export'),uri=URL.createObjectURL(await r.blob()),a=el('a','');a.href=uri;a.download='city-history.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(uri),1000);}catch(e){$('msg').textContent=e.message;}};
 window.addEventListener('hashchange',()=>location.reload());
-init();
+if(document.documentElement.hasAttribute('data-static')){$('intro').hidden=false;}else{init();}

@@ -1,6 +1,6 @@
 'use strict';
 const {createServer}=require('node:http');
-const {randomBytes,createHash,timingSafeEqual}=require('node:crypto');
+const {randomBytes,createHash,timingSafeEqual,scrypt}=require('node:crypto');
 const {DatabaseSync}=require('node:sqlite');
 const fs=require('node:fs'),path=require('node:path');
 const appRoot=__dirname;
@@ -9,6 +9,7 @@ const digest=s=>createHash('sha256').update(s).digest('hex');
 const isToken=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{43}$/.test(s);
 const eq=(a,b)=>{if(!a||!b)return false;const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
 const mskDate=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
+const {promisify}=require('node:util');const stretch=promisify(scrypt);
 const kinds=['held','lost','failed','war','unknown','plan'];
 function bad(status,message){throw Object.assign(new Error(message),{status});}
 function geography(file){
@@ -32,16 +33,51 @@ async function body(req){
   try{const v=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(v && !Array.isArray(v)&&typeof v==='object')return v;}catch{}
   bad(400,'Некорректная запись.');
 }
-function makeServer({dbPath=':memory:',createKey='',geometryPath=path.join(appRoot,'boundaries.json')}={}){
+function makeServer({dbPath=':memory:',createKey='',secureCookies=false,publicOrigin='',legacyCreate=false,geometryPath=path.join(appRoot,'boundaries.json')}={}){
   const geo=geography(geometryPath), ids=new Set(geo.cities.map(c=>c.id));
   const html=fs.readFileSync(path.join(appRoot,'index.html'),'utf8'),js=fs.readFileSync(path.join(appRoot,'app.js'));
   if(dbPath!==':memory:')fs.mkdirSync(path.dirname(dbPath),{recursive:true});
   const db=new DatabaseSync(dbPath);
   db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS maps(id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_hash TEXT NOT NULL UNIQUE, read_hash TEXT UNIQUE, edit_hash TEXT UNIQUE); CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, map_id TEXT NOT NULL REFERENCES maps(id), city_id INTEGER NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, note TEXT NOT NULL, updated TEXT NOT NULL); CREATE INDEX IF NOT EXISTS events_by_map ON events(map_id,day,id);');
+  db.exec('CREATE TABLE IF NOT EXISTS clan_login(name_key TEXT PRIMARY KEY,map_id TEXT UNIQUE NOT NULL REFERENCES maps(id),salt TEXT NOT NULL,password_hash TEXT NOT NULL); CREATE TABLE IF NOT EXISTS clan_sessions(hash TEXT PRIMARY KEY,map_id TEXT NOT NULL REFERENCES maps(id),expires INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS clan_session_expiry ON clan_sessions(expires);');
   const stmt=s=>db.prepare(s);
+  const cookieName=secureCookies?'__Host-atlas_session':'atlas_session', maxAge=43200, attempts=new Map();
+  let activeAuth=0;
+  function lim(k,n,ms=900000){
+    const now=Date.now();
+    if(attempts.size>=4000)for(const [a,b] of attempts)if(b.until<=now)attempts.delete(a);
+    const old=attempts.get(k),q=old?.until>now?old:{count:0,until:now+ms};
+    if(q.count>=n||(!old&&attempts.size>=5000))bad(429,'Слишком много попыток. Попробуйте позже.');
+    q.count++;attempts.set(k,q);
+  }
+  function normalizeName(raw){
+    if(typeof raw!=='string')bad(400,'Введите название клана.');
+    const name=raw.normalize('NFKC').trim().replace(/\s+/g,' ');
+    if(!name||name.length>60||/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f]/.test(name))bad(400,'Введите название клана (до 60 символов).');
+    return [name,name.toLowerCase()];
+  }
+  function cookie(raw,max=maxAge){return cookieName+'='+raw+'; Path=/; Max-Age='+max+'; HttpOnly; SameSite=Strict'+(secureCookies?'; Secure':'');}
+  function sessionRaw(req){const value=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);return isToken(value)?value:null;}
+  function startSession(mapId,req){
+    const raw=secret(), now=Date.now();
+    stmt('DELETE FROM clan_sessions WHERE expires<=?').run(now);
+    const previous=sessionRaw(req);
+    if(previous)stmt('DELETE FROM clan_sessions WHERE hash=?').run(digest(previous));
+    stmt('INSERT INTO clan_sessions VALUES(?,?,?)').run(digest(raw),mapId,now+maxAge*1000);
+    return cookie(raw);
+  }
+  function sameOrigin(req){
+    const origin=req.headers.origin, expected=publicOrigin||'http://'+req.headers.host;
+    if(req.headers['sec-fetch-site']==='cross-site'||(origin&&origin!==expected))bad(403,'Запрос из другого сайта запрещён.');
+  }
   function access(req){
     const t=(req.headers.authorization||'').match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
-    if(!isToken(t))bad(404,'Карта недоступна. Проверьте ссылку.');
+    if(!isToken(t)){
+      const raw=sessionRaw(req);
+      const m=raw&&stmt('SELECT maps.* FROM maps JOIN clan_sessions ON clan_sessions.map_id=maps.id WHERE clan_sessions.hash=? AND clan_sessions.expires>?').get(digest(raw),Date.now());
+      if(m)return {m,role:'owner'};
+      bad(404,'Карта недоступна. Войдите по названию клана и паролю.');
+    }
     const hash=digest(t), m=stmt('SELECT * FROM maps WHERE owner_hash=? OR read_hash=? OR edit_hash=?').get(hash,hash,hash);
     if(!m)bad(404,'Карта недоступна. Проверьте ссылку.');
     return {m,role:eq(m.owner_hash,hash)?'owner':eq(m.edit_hash,hash)?'edit':'read'};
@@ -63,7 +99,46 @@ function makeServer({dbPath=':memory:',createKey='',geometryPath=path.join(appRo
       const p=new URL(req.url,'http://localhost').pathname, method=req.method;
       if(p==='/'&&method==='GET')return send(200,html,'text/html; charset=utf-8');
       if(p==='/app.js'&&method==='GET')return send(200,js,'text/javascript; charset=utf-8');
-      if(p==='/api/maps'&&method==='POST'){
+      if(method!=='GET'&&method!=='HEAD')sameOrigin(req);
+      const ip=req.socket.remoteAddress||'local';
+      if(p==='/api/clan/check'&&method==='POST'){
+        lim('check:'+ip,120,60000);
+        const [,key]=normalizeName((await body(req)).name);
+        return send(200,{registered:!!stmt('SELECT 1 FROM clan_login WHERE name_key=?').get(key),requireCode:!!createKey});
+      }
+      if(method==='POST'&&['/api/clan/register','/api/clan/login'].includes(p)){
+        lim('auth-ip:'+ip,35);
+        const o=await body(req),[name,key]=normalizeName(o.name), register=p.endsWith('/register');
+        if(typeof o.password!=='string'||[...o.password].length<12||Buffer.byteLength(o.password)>256)bad(400,register?'Пароль: от 12 символов, не более 256 байт.':'Неверное название клана или пароль.');
+        lim('auth-clan:'+key,8);
+        if(activeAuth>=4)bad(429,'Слишком много попыток. Попробуйте позже.');
+        const login=stmt('SELECT * FROM clan_login WHERE name_key=?').get(key);
+        if(register&&login)bad(409,'Клан уже зарегистрирован. Войдите с паролем.');
+        if(register&&createKey && (typeof o.key!=='string'||!eq(digest(o.key),digest(createKey))))bad(403,'Неверный код создания.');
+        const salt=login?.salt||randomBytes(16).toString('hex');
+        let hash;activeAuth++;
+        try{hash=(await stretch(o.password,salt,64,{N:32768,r:8,p:1,maxmem:67108864})).toString('hex');}
+        finally{activeAuth--;}
+        if(!register){
+          if(!login||!eq(hash,login.password_hash))bad(401,'Неверное название клана или пароль.');
+          return send(200,{ok:true},undefined,{'Set-Cookie':startSession(login.map_id,req)});
+        }
+        const id=secret();
+        db.exec('BEGIN IMMEDIATE');
+        try{
+          if(stmt('SELECT 1 FROM clan_login WHERE name_key=?').get(key))bad(409,'Клан уже зарегистрирован. Войдите с паролем.');
+          stmt('INSERT INTO maps VALUES(?,?,?,?,?)').run(id,name,digest(secret()),null,null);
+          stmt('INSERT INTO clan_login VALUES(?,?,?,?)').run(key,id,salt,hash);
+          db.exec('COMMIT');
+        }catch(e){db.exec('ROLLBACK');throw e;}
+        return send(201,{ok:true},undefined,{'Set-Cookie':startSession(id,req)});
+      }
+      if(p==='/api/clan/logout'&&method==='POST'){
+        const raw=sessionRaw(req);
+        if(raw)stmt('DELETE FROM clan_sessions WHERE hash=?').run(digest(raw));
+        return send(200,{ok:true},undefined,{'Set-Cookie':cookie('',0)});
+      }
+      if(p==='/api/maps'&&method==='POST'&&legacyCreate){
         const {name,key}=await body(req);
         if(createKey && (typeof key!=='string'||!eq(digest(key),digest(createKey))))bad(403,'Неверный код создания.');
         if(typeof name!=='string'||!name.trim()||name.trim().length>80)bad(400,'Укажите имя карты (до 80 символов).');
@@ -114,5 +189,5 @@ if(require.main===module){
   const createKey=process.env.ATLAS_CREATE_KEY||'';
   if(!['127.0.0.1','::1'].includes(host)&&createKey.length<24)throw Error('Set ATLAS_CREATE_KEY (at least 24 characters) before binding a non-loopback address.');
   const dbPath=process.env.ATLAS_DB||path.join(appRoot,'private','atlas.sqlite');
-  makeServer({dbPath,createKey}).listen(port,host,()=>console.log('Emberwing Atlas: http://'+host+':'+port+'/'));
+  makeServer({dbPath,createKey,secureCookies:process.env.ATLAS_SECURE_COOKIES==='1'||!['127.0.0.1','::1'].includes(host),publicOrigin:process.env.ATLAS_PUBLIC_ORIGIN||''}).listen(port,host,()=>console.log('Emberwing Atlas: http://'+host+':'+port+'/'));
 }
