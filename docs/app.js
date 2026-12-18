@@ -4,7 +4,7 @@ const token=null;
 const labels={held:'Захватили',lost:'Потеряли',failed:'Не взяли',war:'Осада',unknown:'Итог неизвестен',plan:'Цель'};
 
 const today=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
-let data,active,tab='map',cx=500,cy=500,z=1,editing=null,drag=null,dragged=false,linkValues={};
+let data,active,tab='map',editing=null,linkValues={},schematic=[];
 function el(tag,txt,parent){const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(parent)parent.append(n);return n;}
 function svg(tag,attrs,parent){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.append(n);return n;}
 function route(t){return location.origin+location.pathname+'#'+t;}
@@ -34,44 +34,116 @@ function paint(id){return ownership(id)||hist(id)[0]?.kind||'none';}
 function territoryState(id){return ownership(id)==='held'?'ours':hist(id).some(e=>e.kind==='held'||e.kind==='lost')?'past':'other';}
 function status(id){return ({held:'У нас',lost:'Потеряли'})[ownership(id)]||labels[paint(id)]||'Без записи';}
 function match(c){const q=$('q').value.trim().toLocaleLowerCase().replace(/[,;\s]+/g,' ');return (!$('lv').value||Number($('lv').value)===c.lv)&&[c.name,c.id,c.x+' '+c.y].some(k=>String(k).toLocaleLowerCase().includes(q));}
-function focus(c){active=c;editing=null;cx=c.x;cy=1000-c.y;z=3.4;render();}
-function view(){
-  const r=$('world').getBoundingClientRect(),aspect=r.height>0?r.width/r.height:1;
-  const h=1070/z*Math.max(1,1/aspect),w=h*aspect;
-  $('world').setAttribute('viewBox',[cx-w/2,cy-h/2,w,h].join(' '));
-  if($('radarView'))for(const [k,v] of Object.entries({x:Math.max(0,cx-w/2),y:Math.max(0,cy-h/2),width:Math.max(0,Math.min(1000,cx+w/2)-Math.max(0,cx-w/2)),height:Math.max(0,Math.min(1000,cy+h/2)-Math.max(0,cy-h/2))}))$('radarView').setAttribute(k,v);
-  return {w,h};
-}
-function draw(){
-  const layer=$('marks'), borders=$('borders');layer.replaceChildren();borders.replaceChildren();
-  const shown=new Map(data.cities.filter(match).map(c=>[c.id,c]));
-  const pointsById=new Map(data.cities.map(c=>[c.id,c]));
-  for(const p of data.polygons){
-    const c=pointsById.get(p.cityId);if(!c)continue;
-    const points=p.points.map(([x,y])=>x+','+(1000-y)).join(' '), state=territoryState(c.id);
-    const region=svg('g',{'data-city':c.id,'data-ownership':state,class:'territory'+(c===active?' territory-active':'')},borders);
-    svg('polygon',{points,class:'territory-fill'},region);
-    if(state==='past')svg('polygon',{points,fill:'url(#previously-held)',class:'territory-hatch'},region);
-    svg('polygon',{points,class:'territory-edge','vector-effect':'non-scaling-stroke'},region);
-    svg('polygon',{points,class:'territory-trim','vector-effect':'non-scaling-stroke'},region);
-    region.onclick=()=>{if(!dragged){active=c;editing=null;render();}};
+
+function focus(c){active=c;editing=null;render();}
+// Reconstruct only a schematic from public city positions. Measured outlines are independent.
+function cityScheme(cities,verified){
+  const known=new Set(verified.map(p=>p.cityId));
+  const open=cities.filter(c=>!known.has(c.id)).map(c=>({...c,screenY:1000-c.y}));
+  const pin=verified.map(p=>p.points.map(([x,y])=>[x,1000-y]));
+  function inLoop(points,x,y){
+    let inside=false;
+    for(let i=0,j=points.length-1;i<points.length;j=i++){
+      const [a,b]=points[i],[c,d]=points[j];
+      if((b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a)inside=!inside;
+    }return inside;
   }
-  for(const c of shown.values()){
-    const s=1/Math.pow(z,.7), isActive=c===active;
-    const g=svg('g',{transform:'translate('+c.x+' '+(1000-c.y)+') scale('+s+')',class:'marker is-'+territoryState(c.id)+(isActive?' is-active':''),'data-city':c.id,role:'button',tabindex:'0','aria-label':c.name},layer);
-    svg('title',{},g).textContent=c.name+' · '+status(c.id);
+  function axis(origin,step){
+    const cuts=[0];for(let i=-150;i<160;i++){const p=+(origin+i*step).toFixed(2);if(p>0&&p<1000)cuts.push(p);}cuts.push(1000);return cuts;
+  }
+  // Step units are half the measured grid, so closely spaced towers get individual territories.
+  const X=axis(498+(26-126)/1.96,32.15/3.92),Y=axis(1000-817+(70-277)/1.54,24.6/3.08);
+  const W=X.length-1,H=Y.length-1;
+  const cells=Array.from({length:H},(_,j)=>Array.from({length:W},(_,i)=>{
+    const x=(X[i]+X[i+1])/2,y=(Y[j]+Y[j+1])/2;
+    if(pin.some(p=>inLoop(p,x,y)))return null;
+    let closest=null,best=Infinity;
+    for(const c of open){
+      const d=(c.x-x)**2+(c.screenY-y)**2;
+      if(d<best){best=d;closest=c.id;}
+    }return closest;
+  }));
+  const regions=new Map(open.map(c=>[c.id,{cityId:c.id,fill:[],edges:[]}]));
+  const cell=(i,j)=>cells[j]?.[i]??null;
+  for(let j=0;j<H;j++){
+    for(let i=0;i<W;i++){
+      const id=cell(i,j),p=regions.get(id);if(!p)continue;
+      const l=X[i],r=X[i+1],t=Y[j],b=Y[j+1];
+      if(cell(i-1,j)!==id){
+        let e=i+1;while(cell(e,j)===id)e++;
+        p.fill.push('M'+l+' '+t+'H'+X[e]+'V'+b+'H'+l+'Z');
+        p.edges.push('M'+l+' '+t+'V'+b);
+      }
+      if(cell(i+1,j)!==id)p.edges.push('M'+r+' '+t+'V'+b);
+      if(cell(i,j-1)!==id)p.edges.push('M'+l+' '+t+'H'+r);
+      if(cell(i,j+1)!==id)p.edges.push('M'+l+' '+b+'H'+r);
+    }
+  }
+  return [...regions.values()].filter(p=>p.fill.length).map(p=>({...p,fill:p.fill.join(''),edges:p.edges.join('')}));
+}
+function pickCity(c){active=c;editing=null;render();}
+function draw(){
+  const world=$('world'),layer=$('marks'),borders=$('borders');
+  layer.replaceChildren();borders.replaceChildren();
+  world.setAttribute('viewBox','-22 -22 1044 1044');
+  const r=world.getBoundingClientRect();
+  const px=Math.min(r.width,r.height)/1044||1;
+  const standard=1/px;
+  const shown=data.cities.filter(match);
+  const pointsById=new Map(data.cities.map(c=>[c.id,c]));
+  const pointList=pts=>pts.map(([x,y])=>x+','+(1000-y)).join(' ');
+  for(const p of [...($('onlyVerified').checked?[]:schematic),...data.polygons]){
+    const c=pointsById.get(p.cityId);if(!c)continue;
+    const approx=!p.points,state=territoryState(c.id),tag=approx?'path':'polygon';
+    const fill=approx?{d:p.fill}:{points:pointList(p.points)},edge=approx?{d:p.edges}:fill;
+    const region=svg('g',{'data-city':c.id,'data-ownership':state,'data-geometry':approx?'schematic':'verified',class:'territory'+(c===active?' territory-active':'')},borders);
+    svg(tag,{...fill,class:'territory-fill'},region);
+    if(state==='past')svg(tag,{...fill,fill:'url(#previously-held)',class:'territory-hatch'},region);
+    svg(tag,{...edge,class:'territory-edge','vector-effect':'non-scaling-stroke'},region);
+    if(!approx)svg(tag,{...edge,class:'territory-trim','vector-effect':'non-scaling-stroke'},region);
+    region.onclick=()=>pickCity(c);
+  }
+  const metrics=document.createElement('canvas').getContext('2d');
+  metrics.font='750 15px system-ui, sans-serif';
+  const occupied=[];
+  const markerBoxes=shown.map(c=>[c,c.x*px-10,(1000-c.y)*px-14,20,36]);
+  const intersects=(a,b)=>a[0]<b[0]+b[2]+3&&a[0]+a[2]+3>b[0]&&a[1]<b[1]+b[3]+3&&a[1]+a[3]+3>b[1];
+  const maxNameBox=Math.max(130,Math.min(315,Math.min(r.width,r.height)-24));
+  const candidates=[...shown].sort((a,b)=>a===active?-1:b===active?1:b.lv-a.lv);
+  const placements=new Map();
+  for(const c of candidates){
+    const x=c.x*px,y=(1000-c.y)*px;
+    const w=Math.min(maxNameBox,Math.ceil(metrics.measureText(c.name).width)+38);
+    const left=Math.max(-17,Math.min(x-w/2,1000*px+17-w));
+    // Keep the entire name on the map, including the cities near the southern edge.
+    const top=y+50>1000*px+15?y-44:y+23;
+    const box=[left,top,w,25];
+    if(c===active||((r.width>=680||shown.length<=5)&&!occupied.some(b=>intersects(box,b))&&!markerBoxes.some(([other,...b])=>other!==c&&intersects(box,b)))){
+      occupied.push(box);placements.set(c.id,{w,dx:left-x,dy:top-y});
+    }
+  }
+  for(const c of [...shown].sort((a,b)=>Number(a===active)-Number(b===active))){
+    const isActive=c===active,s=standard;
+    const g=svg('g',{transform:'translate('+c.x+' '+(1000-c.y)+') scale('+s+')',class:'marker is-'+territoryState(c.id)+(isActive?' is-active':''),'data-city':c.id,role:'button',tabindex:'0','aria-label':c.name+(c.lv<7?' · уровень '+c.lv:'')},layer);
+    svg('title',{},g).textContent=c.name+(c.lv<7?' · уровень '+c.lv:'')+' · '+status(c.id);
     if(c.lv<7)svg('use',{href:'#castle',x:0,y:-4,class:'city-icon'},g);
     else svg('text',{x:0,y:0,fill:'#b27a2f',class:'rank','font-size':19,'text-anchor':'middle'},g).textContent=c.id===7000?'♛':'♜';
-    const showName=z>2.65||isActive, name=showName?c.name:'', w=showName?Math.min(238,Math.max(22,name.length*6+19)):14;
-    const label=svg('g',{transform:'translate('+(-w/2)+' 10)'},g);
-    svg('rect',{x:0,y:0,width:w,height:13,rx:4,fill:'#33465b',stroke:'#9baac0','stroke-width':.85,class:'city-sign'},label);
+    // Every ordinary city has a legible level badge even if its long name won't fit.
     if(c.lv<7){
-      svg('rect',{x:0,y:0,width:13,height:13,rx:3,fill:'#a27242',stroke:'#e8be79','stroke-width':.85},label);
-      svg('text',{x:6.5,y:9.6,fill:'#fff1d9','text-anchor':'middle','font-size':8,'font-weight':750,class:'rank'},label).textContent=c.lv;
+      svg('rect',{x:-9,y:1,width:18,height:20,rx:4,fill:'#82542c',stroke:'#ffdfa7','stroke-width':1},g);
+      svg('text',{x:0,y:15.5,fill:'#fff8eb','text-anchor':'middle','font-size':14,'font-weight':800,class:'rank'},g).textContent=c.lv;
     }
-    if(showName)svg('text',{x:c.lv<7?16:4,y:9.4,fill:'#fff7ed','font-size':8.9,class:'city-name'},label).textContent=name;    const pick=()=>{if(!dragged){active=c;editing=null;render();}};g.onclick=pick;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();}};
+    const p=placements.get(c.id);
+    if(p){
+      const plaque=svg('g',{class:'city-label',transform:'translate('+p.dx+' '+p.dy+')'},g);
+      svg('rect',{x:0,y:0,width:p.w,height:25,rx:5,fill:'#33465b',stroke:'#e9dac7','stroke-width':1,class:'city-sign'},plaque);
+      const measured=metrics.measureText(c.name).width;
+      const attrs={x:p.w/2,y:17,fill:'#fff8eb','text-anchor':'middle','font-size':15,class:'city-name'};
+      if(measured>p.w-15)Object.assign(attrs,{textLength:p.w-15,lengthAdjust:'spacingAndGlyphs'});
+      svg('text',attrs,plaque).textContent=c.name;
+    }
+    g.onclick=()=>pickCity(c);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pickCity(c);}};
   }
-  view();
 }
 function drawList(){
   const box=$('table');box.replaceChildren();
@@ -131,16 +203,15 @@ function render(){
   $('map').hidden=tab!=='map';$('territoryLegend').hidden=tab!=='map';$('table').hidden=tab==='map';$('geo').hidden=tab!=='map';
   if(tab==='map')draw();else drawList();showCity();
 }
-function zoom(f){z=Math.max(1,Math.min(14,z*f));draw();}
 async function init(){
   try{
     data=await (await req('/api/map')).json();
     $('title').textContent=data.name;$('mode').textContent=({owner:'Владелец',edit:'Редактирование',read:'Только просмотр'})[data.role];
     $('links').hidden=true;$('logout').hidden=false;$('board').hidden=false;
+    schematic=cityScheme(data.cities,data.polygons);
     const covered=new Set(data.polygons.map(p=>p.cityId)).size;
-    $('geo').textContent=covered?'Границы сверены с игрой: '+covered+' из '+data.cities.length+' объектов. В остальных местах пока только метки.':'Показаны метки городов. Границы пока не добавлены.';
-    $('verified').hidden=!covered;
-    drawAxes();for(const c of data.cities)svg('circle',{cx:c.x,cy:1000-c.y,r:c.lv===7?10:7,fill:c.lv===7?'#926044':'#596478'},$('radarCities'));render();
+    $('geo').textContent='Сплошные границы: '+covered+' сверены с игрой. Пунктир: '+schematic.length+' построены по координатам городов и могут отличаться от игры.';
+    render();
   }catch(e){if(token)$('msg').textContent=e.message;else{$('intro').hidden=false;$('name').focus();}}
 }
 let stage='name';
@@ -178,25 +249,10 @@ document.querySelectorAll('[data-renew],[data-revoke]').forEach(b=>b.onclick=asy
   try{const r=await (await req('/api/share','POST',{scope,mode:b.dataset.renew?'renew':'revoke'})).json();linkValues[scope]=r.token;links();$('msg').textContent=r.token?'Новая ссылка готова.':'Ссылка отозвана.';}catch(e){$('msg').textContent=e.message;}finally{b.disabled=false;}
 });
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();});
-$('q').oninput=()=>{const found=data.cities.filter(match);if(found.length===1){const c=found[0];active=c;editing=null;cx=c.x;cy=1000-c.y;z=3.4;}render();};
+$('q').oninput=()=>{const found=data.cities.filter(match);if(found.length===1){active=found[0];editing=null;}render();};
 $('lv').onchange=render;
-$('plus').onclick=()=>zoom(1.5);$('minus').onclick=()=>zoom(1/1.5);
-$('radarSvg').onclick=e=>{
- const r=e.currentTarget.getBoundingClientRect();
- cx=Math.max(0,Math.min(1000,(e.clientX-r.left)/r.width*1000));cy=Math.max(0,Math.min(1000,(e.clientY-r.top)/r.height*1000));
- z=Math.max(3.4,z);draw();
-};
-$('verified').onclick=()=>{
- const points=data.polygons.flatMap(p=>p.points),xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
- if(!points.length)return;
- cx=(Math.min(...xs)+Math.max(...xs))/2;cy=1000-(Math.min(...ys)+Math.max(...ys))/2;z=3.1;tab='map';render();
-};
-$('fit').onclick=()=>{cx=cy=500;z=1;tab='map';render();};
-$('world').addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY<0?1.19:1/1.19);},{passive:false});
-$('world').onpointerdown=e=>{dragged=false;drag=[e.clientX,e.clientY,cx,cy];};
-window.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];if(Math.abs(dx)+Math.abs(dy)<5)return;const r=$('world').getBoundingClientRect(),v=view();dragged=true;cx=Math.max(0,Math.min(1000,drag[2]-dx*v.w/r.width));cy=Math.max(0,Math.min(1000,drag[3]-dy*v.h/r.height));view();});
-for(const event of ['pointerup','pointercancel'])window.addEventListener(event,()=>{drag=null;setTimeout(()=>dragged=false,100);});
-window.addEventListener('resize',()=>{if(data&&tab==='map')view();});
+$('onlyVerified').onchange=draw;
+window.addEventListener('resize',()=>{if(data&&tab==='map')draw();});
 const passForm=$('changePasswordForm');
 $('changePassword').onclick=()=>{
   const opening=passForm.hidden;

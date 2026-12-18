@@ -43,3 +43,15 @@ a{color:#654a2d}
 .territory:hover .territory-trim,.territory-active .territory-trim{stroke:#fff;stroke-width:2}
 #map .marker.is-ours .city-sign{fill:#385d35}
 #map .marker.is-past .city-sign{stroke:#f6dfa9;stroke-dasharray:2 1.4}
+
+#map{height:auto;aspect-ratio:1/1;min-height:0}
+#world{cursor:default;touch-action:pan-y}
+#world:active{cursor:default}
+#map .marker .rank{stroke-width:1.55}
+#map .marker .city-name{stroke-width:.4}
+#map .marker:focus-visible .city-sign{stroke:#fff1b7;stroke-width:2}
+.filter-switch{margin:0;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.filter-switch input{width:17px;height:17px;accent-color:#577e55}
+.swatch.approximate{height:0;width:20px;border:0;border-top:2px dashed #7b6c55;border-radius:0}
+.territory[data-geometry=schematic] .territory-edge{stroke:#796b55;stroke-width:1.25;stroke-dasharray:3 2;opacity:.72}
+.territory[data-geometry=schematic].territory-active .territory-edge,.territory[data-geometry=schematic]:hover .territory-edge{stroke:#393225;stroke-width:2;opacity:1}

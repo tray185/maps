@@ -30,7 +30,12 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   assert.match(await p.locator('header').evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
   assert.ok(await p.locator('.city-icon').count()>80);
   await p.locator('#q').fill('2004');
-  assert.equal(await p.locator('#borders .territory').count(),4,'search must not remove surrounding boundaries');
+  assert.equal(await p.locator('#borders .territory').count(),91,'every city or landmark has a territory');
+  assert.equal(await p.locator('#borders [data-geometry=verified]').count(),4);
+  assert.equal(await p.locator('#borders [data-geometry=schematic]').count(),87);
+  assert.equal(await p.locator('#world').getAttribute('viewBox'),'-22 -22 1044 1044');
+  assert.ok(Math.abs(await p.locator('#marks .city-name').evaluate(el=>el.getScreenCTM().a*Number(el.getAttribute('font-size')))-15)<.1);
+  assert.ok(await p.locator('#marks .rank').evaluate(el=>el.getScreenCTM().a*Number(el.getAttribute('font-size')))>=13.9);
   const territory=p.locator('#borders [data-city="2004"]');
   assert.equal(await territory.getAttribute('data-ownership'),'other');
   const before=await territory.locator('.territory-fill').evaluate(el=>getComputedStyle(el).fill);
@@ -41,8 +46,11 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   assert.equal(await territory.getAttribute('data-ownership'),'past');
   assert.equal(await territory.locator('.territory-fill').evaluate(el=>getComputedStyle(el).fill),before);
   assert.equal(await territory.locator('.territory-hatch').getAttribute('fill'),'url(#previously-held)');
-  await p.getByRole('button',{name:'Границы городов'}).click();
-  assert.ok(await p.locator('#world').evaluate(el=>el.viewBox.baseVal.width<1000));
+  await p.locator('#onlyVerified').check();
+  assert.equal(await p.locator('#borders .territory').count(),4);
+  await p.locator('#onlyVerified').uncheck();
+  await p.locator('#world').dispatchEvent('wheel',{deltaY:-300});
+  assert.equal(await p.locator('#world').getAttribute('viewBox'),'-22 -22 1044 1044');
   await p.getByRole('button',{name:'Править'}).first().click();await p.locator('#eventNote').fill('Corrected loss');
   await p.getByRole('button',{name:'Сохранить правку'}).click();
   await p.locator('.history').getByText('Corrected loss',{exact:true}).waitFor();
@@ -83,6 +91,8 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   await isolated.locator('#title').getByText('Test Clan A',{exact:true}).waitFor();
   await isolated.locator('#q').fill('2004');await isolated.locator('.history').getByText('Corrected loss',{exact:true}).waitFor();
   assert.equal(await isolated.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await isolated.locator('#q').fill('2004');
+  assert.ok(Math.abs(await isolated.locator('#marks .city-name').evaluate(el=>el.getScreenCTM().a*Number(el.getAttribute('font-size')))-15)<.1);
   assert.deepEqual(errors,[]);assert.ok(requests.every(x=>!x.includes('/api/')));
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}
 });
