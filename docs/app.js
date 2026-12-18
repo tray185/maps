@@ -136,7 +136,7 @@ function setLoginStage(next,requireCode=false){
   $('password').required=next!=='name';$('confirmPass').required=next==='register';$('key').required=next==='register'&&requireCode;
   $('password').autocomplete=next==='register'?'new-password':'current-password';
   $('loginTitle').textContent=next==='register'?'Создать карту клана':'Вход в атлас';
-  $('passLabel').textContent=next==='register'?'Придумайте пароль (от 12 символов)':'Пароль клана';
+  $('passLabel').textContent=next==='register'?'Придумайте пароль (от 6 символов)':'Пароль клана';
   $('proceed').textContent=next==='register'?'Создать карту':next==='login'?'Войти':'Продолжить';
   $('loginError').textContent='';
   $(next==='name'?'name':'password').focus();
@@ -172,6 +172,28 @@ $('world').onpointerdown=e=>{dragged=false;drag=[e.clientX,e.clientY,cx,cy];};
 window.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];if(Math.abs(dx)+Math.abs(dy)<5)return;const r=$('world').getBoundingClientRect(),v=view();dragged=true;cx=Math.max(0,Math.min(1000,drag[2]-dx*v.w/r.width));cy=Math.max(0,Math.min(1000,drag[3]-dy*v.h/r.height));view();});
 for(const event of ['pointerup','pointercancel'])window.addEventListener(event,()=>{drag=null;setTimeout(()=>dragged=false,100);});
 window.addEventListener('resize',()=>{if(data&&tab==='map')view();});
+const passForm=$('changePasswordForm');
+$('changePassword').onclick=()=>{
+  const opening=passForm.hidden;
+  passForm.reset();$('pwError').textContent='';passForm.hidden=!opening;
+  $('changePassword').setAttribute('aria-expanded',String(opening));
+  if(opening)$('oldPassword').focus();
+};
+$('cancelPassword').onclick=()=>{
+  passForm.reset();$('pwError').textContent='';passForm.hidden=true;
+  $('changePassword').setAttribute('aria-expanded','false');$('changePassword').focus();
+};
+passForm.onsubmit=async e=>{
+  e.preventDefault();const button=e.submitter;button.disabled=true;$('pwError').textContent='';
+  try{
+    const current=$('oldPassword').value,next=$('newPassword').value;
+    if(next!==$('repeatPassword').value)throw Error('Новые пароли не совпадают.');
+    await req('/api/clan/password','POST',{current,next});
+    passForm.reset();passForm.hidden=true;$('changePassword').setAttribute('aria-expanded','false');
+    $('msg').textContent='Пароль изменён. Скачайте новую резервную копию.';
+    $('changePassword').focus();
+  }catch(e){$('pwError').textContent=e.message;}finally{button.disabled=false;}
+};
 $('backup').onclick=()=>{
   try{
     const uri=URL.createObjectURL(new Blob([atlasVault.backup()],{type:'application/json'})),a=el('a','');

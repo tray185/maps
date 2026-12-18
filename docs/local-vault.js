@@ -89,7 +89,7 @@ globalThis.atlasVault=(()=>{
    }
    if(url==='/api/clan/register'){
      const n=nameOf(payload.name),password=payload.password;
-     if(typeof password!=='string'||[...password].length<12||utf.encode(password).length>256)err('Нужно не менее 12 символов, максимум 256 байт.');
+     if(typeof password!=='string'||[...password].length<6||utf.encode(password).length>256)err('Нужно не менее 6 символов, максимум 256 байт.');
      if(incoming)err('Сначала завершите импорт или отмените его.');
      await geography();
      const salt=b64(bytes(16)),key=await derive(password,salt);
@@ -125,6 +125,21 @@ globalThis.atlasVault=(()=>{
    }
    if(url==='/api/clan/logout'){session=null;incoming=null;return {ok:true};}
    requireOpen();
+   if(url==='/api/clan/password'){
+     const active=session, p=payload;
+     if(!p||typeof p.next!=='string'||[...p.next].length<6||utf.encode(p.next).length>256)err('Новый пароль: от 6 символов, максимум 256 байт.');
+     if(p.current===p.next)err('Новый пароль должен отличаться от текущего.');
+     return locked(storageKey(active.name),async()=>{
+       if(session!==active||read(active.name)!==active.raw)err('Журнал изменён в другой вкладке. Войдите заново.');
+       await unlock(active.raw,p.current);
+       const value=structuredClone(active.value);value.rev++;
+       const salt=b64(bytes(16)),key=await derive(p.next,salt),raw=await encrypt(active.name,salt,key,value);
+       if(session!==active||read(active.name)!==active.raw)err('Журнал изменён в другой вкладке. Войдите заново.');
+       save(active.name,raw);
+       session={name:active.name,salt,key,value,raw};
+       return {ok:true};
+     });
+   }
    if(url==='/api/map')return {name:session.name,role:'owner',events:list(),...await geography()};
    if(url==='/api/events'||/^\/api\/events\/\d+$/.test(url)){
      const active=session, p=payload;

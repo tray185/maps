@@ -20,7 +20,7 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   const p=await context.newPage();
   const errors=[];p.on('pageerror',e=>errors.push(e.message));
   async function name(page,n){await page.goto(url);await page.locator('#name').fill(n);await page.getByRole('button',{name:'Продолжить'}).click();}
-  async function create(page,n){await name(page,n);await page.locator('#password').fill(password);await page.locator('#confirmPass').fill(password);await page.getByRole('button',{name:'Создать карту'}).click();await page.locator('#title').getByText(n,{exact:true}).waitFor();}
+  async function create(page,n,pw=password){await name(page,n);await page.locator('#password').fill(pw);await page.locator('#confirmPass').fill(pw);await page.getByRole('button',{name:'Создать карту'}).click();await page.locator('#title').getByText(n,{exact:true}).waitFor();}
   async function write(kind,note){
    await p.locator('#eventKind').selectOption(kind);await p.locator('#eventNote').fill(note);
    await p.getByRole('button',{name:'Добавить в журнал'}).click();
@@ -45,7 +45,23 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   await p.locator('#password').fill(password);await p.getByRole('button',{name:'Войти'}).click();
   await p.locator('#title').getByText('Test Clan A',{exact:true}).waitFor();
   await p.locator('#q').fill('2004');await p.locator('.history').getByText('Corrected loss',{exact:true}).waitFor();
-  await create(p,'Test Clan B');await p.getByRole('button',{name:'Журнал',exact:true}).click();
+  await p.getByRole('button',{name:'Сменить пароль'}).click();
+  await p.locator('#oldPassword').fill('Wrong current password');
+  await p.locator('#newPassword').fill('A5b6Cd');await p.locator('#repeatPassword').fill('A5b6Cd');
+  await p.getByRole('button',{name:'Сохранить пароль'}).click();
+  await p.locator('#pwError').getByText('Неверный пароль или файл изменён.').waitFor();
+  await p.locator('#oldPassword').fill(password);await p.getByRole('button',{name:'Сохранить пароль'}).click();
+  await p.getByText('Пароль изменён. Скачайте новую резервную копию.').waitFor();
+  const event2=p.waitForEvent('download');await p.getByRole('button',{name:'Скачать зашифрованную копию'}).click();
+  const newArchive=readFileSync(await (await event2).path());
+  assert.notDeepEqual(JSON.parse(archive).salt,JSON.parse(newArchive).salt);
+  await name(p,'Test Clan A');
+  await p.locator('#password').fill(password);await p.getByRole('button',{name:'Войти'}).click();
+  await p.locator('#loginError').getByText('Неверный пароль или файл изменён.').waitFor();
+  await p.locator('#password').fill('A5b6Cd');await p.getByRole('button',{name:'Войти'}).click();
+  await p.locator('#title').getByText('Test Clan A',{exact:true}).waitFor();
+  await p.locator('#q').fill('2004');await p.locator('.history').getByText('Corrected loss',{exact:true}).waitFor();
+  await create(p,'Test Clan B','Z7x5Rq');await p.getByRole('button',{name:'Журнал',exact:true}).click();
   await p.locator('#table').getByText('Нет записей по выбранным условиям.').waitFor();
   const isolated=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await isolated.goto(url);await isolated.locator('#backupFile').setInputFiles({name:'a.ewatlas',mimeType:'application/json',buffer:archive});
