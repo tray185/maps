@@ -1,0 +1,171 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const token=location.hash.match(/^#([A-Za-z0-9_-]{43})$/)?.[1];
+const labels={held:'Захватили',lost:'Потеряли',failed:'Не взяли',war:'Осада',unknown:'Итог неизвестен',plan:'Цель'};
+const colors={held:'#287757',lost:'#873f60',failed:'#a64035',war:'#a46423',unknown:'#7b5d42',plan:'#345f93',none:'#294451'};
+const today=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
+let data,active,tab='map',cx=500,cy=500,z=1,editing=null,drag=null,dragged=false,linkValues={};
+function el(tag,txt,parent){const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(parent)parent.append(n);return n;}
+function svg(tag,attrs,parent){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.append(n);return n;}
+function route(t){return location.origin+location.pathname+'#'+t;}
+async function req(url,method='GET',json){
+  const headers={};if(token)headers.Authorization='Bearer '+token;if(json)headers['Content-Type']='application/json';
+  const r=await fetch(url,{method,headers,body:json?JSON.stringify(json):undefined,cache:'no-store',referrerPolicy:'no-referrer'});
+  if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.error||'Не удалось выполнить запрос.');}
+  return r;
+}
+function links(){
+  const place=$('generated');place.replaceChildren();
+  for(const [role,key] of Object.entries(linkValues)){
+    if(!key)continue;
+    const label=el('label',({owner:'Владелец',read:'Просмотр',edit:'Редактор'})[role],place),field=el('input',null,place);
+    field.readOnly=true;field.value=route(key);field.id='link-'+role;label.htmlFor=field.id;
+    const b=el('button','Копировать',place);b.onclick=async()=>{try{await navigator.clipboard.writeText(field.value);$('msg').textContent='Ссылка скопирована.'}catch{field.select();$('msg').textContent='Скопируйте выделенную ссылку.'}};
+  }
+}
+function drawAxes(){
+  const a=$('axes');
+  for(let i=0;i<=1000;i+=100){
+    svg('text',{x:i,y:1020,fill:'#f2dfb6','font-size':14,'text-anchor':'middle'},a).textContent=i;
+    svg('text',{x:-8,y:1005-i,fill:'#f2dfb6','font-size':14,'text-anchor':'end'},a).textContent=i;
+  }
+}
+function hist(id){return data.events.filter(e=>e.cityId===id);}
+function ownership(id){return hist(id).find(e=>e.kind==='held'||e.kind==='lost')?.kind;}
+function paint(id){return ownership(id)||hist(id)[0]?.kind||'none';}
+function status(id){return ({held:'У нас',lost:'Потеряли'})[ownership(id)]||labels[paint(id)]||'Без записи';}
+function match(c){const q=$('q').value.trim().toLocaleLowerCase().replace(/[,;\s]+/g,' ');return (!$('lv').value||Number($('lv').value)===c.lv)&&[c.name,c.id,c.x+' '+c.y].some(k=>String(k).toLocaleLowerCase().includes(q));}
+function focus(c){active=c;editing=null;cx=c.x;cy=1000-c.y;z=3.4;render();}
+function view(){
+  const r=$('world').getBoundingClientRect(),aspect=r.height>0?r.width/r.height:1;
+  const h=1070/z*Math.max(1,1/aspect),w=h*aspect;
+  $('world').setAttribute('viewBox',[cx-w/2,cy-h/2,w,h].join(' '));
+  return {w,h};
+}
+function draw(){
+  const layer=$('marks'), borders=$('borders');layer.replaceChildren();borders.replaceChildren();
+  const shown=new Map(data.cities.filter(match).map(c=>[c.id,c]));
+  for(const p of data.polygons){
+    const c=shown.get(p.cityId);if(!c)continue;
+    const shape=svg('polygon',{points:p.points.map(([x,y])=>x+','+(1000-y)).join(' '),fill:colors[paint(c.id)],'fill-opacity':'.27',stroke:c===active?'#fff5b4':'#e5c884','stroke-width':c===active?2.5:1.4,'vector-effect':'non-scaling-stroke',class:'boundary'},borders);
+    shape.onclick=()=>{if(!dragged){active=c;editing=null;render();}};
+  }
+  for(const c of shown.values()){
+    const s=1/Math.pow(z,.7), isActive=c===active;
+    const g=svg('g',{transform:'translate('+c.x+' '+(1000-c.y)+') scale('+s+')',class:'marker',role:'button',tabindex:'0','aria-label':c.name},layer);
+    svg('title',{},g).textContent=c.name+' · '+status(c.id);
+    svg('circle',{r:isActive?15:11,fill:colors[paint(c.id)],stroke:isActive?'#ffdead':'#f6ead0','stroke-width':isActive?3:1.5},g);
+    svg('text',{x:0,y:4,fill:'#fff','font-size':12,'font-weight':700,'text-anchor':'middle','pointer-events':'none'},g).textContent=c.lv===7?'♜':c.lv;
+    if(z>3||isActive){svg('text',{x:0,y:-20,fill:'#fff1d2',stroke:'#27352a','stroke-width':3,'paint-order':'stroke', 'font-size':16,'text-anchor':'middle','pointer-events':'none'},g).textContent=c.name;}
+    const pick=()=>{if(!dragged){active=c;editing=null;render();}};g.onclick=pick;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();}};
+  }
+  view();
+}
+function drawList(){
+  const box=$('table');box.replaceChildren();
+  if(tab==='log'){
+    for(const entry of data.events){
+      const c=data.cities.find(c=>c.id===entry.cityId);
+      if(!c||!match(c))continue;
+      const b=el('button',entry.day+' · '+c.name+' · '+labels[entry.kind]+(entry.note?' · '+entry.note:''),box);
+      b.onclick=()=>focus(c);
+    }
+  }else{
+    for(const c of data.cities.filter(match)){
+      const own=ownership(c.id);
+      if(tab==='held'&&own!=='held'||tab==='lost'&&own!=='lost'||tab==='ever'&&!own)continue;
+      const b=el('button',c.name+' · X '+c.x+' / Y '+c.y+' · '+status(c.id),box);
+      b.onclick=()=>focus(c);
+    }
+  }
+  if(!box.children.length)el('p','Нет записей по выбранным условиям.',box);
+}
+function label(p,txt,id){const n=el('label',txt,p);n.htmlFor=id;}
+function showCity(){
+  const pane=$('city');pane.replaceChildren();
+  if(!active){el('p','Выберите город.',pane);return;}
+  const c=active;
+  el('div',c.lv===7?'Особый объект':'Город · уровень '+c.lv,pane).className='kicker';
+  el('h2',c.name,pane);el('p','X '+c.x+' · Y '+c.y+' · '+status(c.id),pane);
+  const a=el('a','Открыть в игре ↗',pane);a.href='https://t.me/emberwing_emb_bot?startapp=map_'+c.x+'_'+c.y;a.target='_blank';a.rel='noopener noreferrer';
+  if(data.role!=='read'){
+    const existing=hist(c.id).find(e=>e.id===editing);
+    el('h3',existing?'Правка записи':'Записать событие',pane);
+    const form=el('form',null,pane);
+    label(form,'Событие','eventKind');const k=el('select',null,form);k.id='eventKind';
+    for(const [value,name] of Object.entries(labels)){const o=el('option',name,k);o.value=value;}
+    k.value=existing?.kind||'held';
+    label(form,'Дата (МСК)','eventDay');const d=el('input',null,form);d.id='eventDay';d.type='date';d.max=today();d.required=true;d.value=existing?.day||today();
+    label(form,'Заметка','eventNote');const n=el('textarea',existing?.note||'',form);n.id='eventNote';n.maxLength=500;
+    const row=el('div',null,form);row.className='actions';const b=el('button',existing?'Сохранить правку':'Добавить в журнал',row);b.className='primary';
+    if(existing){const cancel=el('button','Отмена',row);cancel.type='button';cancel.onclick=()=>{editing=null;showCity();};}
+    const notice=el('p','',form);notice.id='formError';notice.setAttribute('role','status');
+    form.onsubmit=async e=>{e.preventDefault();b.disabled=true;notice.textContent='';try{
+      const payload={cityId:c.id,kind:k.value,day:d.value,note:n.value};
+      const r=await req(existing?'/api/events/'+existing.id:'/api/events',existing?'PUT':'POST',payload);
+      data.events=(await r.json()).events;editing=null;render();$('msg').textContent=existing?'Правка сохранена.':'Запись добавлена.';
+    }catch(e){notice.textContent=e.message;b.disabled=false;}};
+  }
+  el('h3','История города',pane);
+  for(const e of hist(c.id)){
+    const card=el('div',null,pane);card.className='history';
+    el('strong',e.day+' · '+labels[e.kind],card);if(e.note)el('p',e.note,card);
+    if(data.role!=='read'){const b=el('button','Править',card);b.onclick=()=>{editing=e.id;showCity();$('eventKind').focus();};}
+  }
+  if(!hist(c.id).length)el('p','Здесь пока нет записей.',pane).className='dim';
+}
+function render(){
+  document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+  $('map').hidden=tab!=='map';$('table').hidden=tab==='map';$('geo').hidden=tab!=='map';
+  if(tab==='map')draw();else drawList();showCity();
+}
+function zoom(f){z=Math.max(1,Math.min(14,z*f));draw();}
+async function init(){
+  if(document.documentElement.hasAttribute('data-preview')){
+    try{
+      const r=await fetch('./geography.json',{referrerPolicy:'no-referrer'});
+      if(!r.ok)throw Error('Не удалось загрузить список городов.');
+      const {cities}=await r.json();
+      data={name:'Атлас городов',role:'read',events:[],cities,polygons:[]};
+      $('board').hidden=false;
+      for(const id of ['csv'])$(id).hidden=true;
+      for(const b of document.querySelectorAll('[data-tab]'))if(!['map','list'].includes(b.dataset.tab))b.hidden=true;
+      $('geo').textContent='Показаны игровые координаты. Точные границы пока не подключены.';
+      drawAxes();render();return;
+    }catch(e){$('msg').textContent=e.message;return;}
+  }
+
+  if(!token){$('intro').hidden=false;return;}
+  try{
+    data=await (await req('/api/map')).json();
+    $('title').textContent=data.name;$('mode').textContent=({owner:'Владелец',edit:'Редактирование',read:'Только просмотр'})[data.role];
+    $('links').hidden=data.role!=='owner';$('board').hidden=false;
+    const covered=new Set(data.polygons.map(p=>p.cityId)).size;
+    $('geo').textContent=covered?'Контуры: '+covered+' объектов. Источник: '+data.source+'.':'Показаны координаты городов. Точные игровые границы пока не подключены.';
+    drawAxes();render();
+  }catch(e){$('msg').textContent=e.message;}
+}
+$('create').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{
+  const result=await (await req('/api/maps','POST',{name:$('name').value,key:$('key').value})).json();
+  $('intro').replaceChildren();el('h2','Карта создана', $('intro'));el('p','Сохраните ссылку владельца. Ссылки ниже больше не показываются автоматически.', $('intro'));
+  $('intro').append($('generated'));linkValues=result;links();
+  const a=el('a','Открыть карту владельца',$('intro'));a.href=route(result.owner);
+}catch(e){$('msg').textContent=e.message;button.disabled=false;}};
+document.querySelectorAll('[data-renew],[data-revoke]').forEach(b=>b.onclick=async()=>{
+  if(!confirm('Старая ссылка перестанет открывать карту. Продолжить?'))return;
+  b.disabled=true;const scope=b.dataset.renew||b.dataset.revoke;
+  try{const r=await (await req('/api/share','POST',{scope,mode:b.dataset.renew?'renew':'revoke'})).json();linkValues[scope]=r.token;links();$('msg').textContent=r.token?'Новая ссылка готова.':'Ссылка отозвана.';}catch(e){$('msg').textContent=e.message;}finally{b.disabled=false;}
+});
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();});
+$('q').oninput=()=>{const found=data.cities.filter(match);if(found.length===1){const c=found[0];active=c;editing=null;cx=c.x;cy=1000-c.y;z=3.4;}render();};
+$('lv').onchange=render;
+$('plus').onclick=()=>zoom(1.5);$('minus').onclick=()=>zoom(1/1.5);
+$('fit').onclick=()=>{cx=cy=500;z=1;tab='map';render();};
+$('world').addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY<0?1.19:1/1.19);},{passive:false});
+$('world').onpointerdown=e=>{dragged=false;drag=[e.clientX,e.clientY,cx,cy];};
+window.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];if(Math.abs(dx)+Math.abs(dy)<5)return;const r=$('world').getBoundingClientRect(),v=view();dragged=true;cx=Math.max(0,Math.min(1000,drag[2]-dx*v.w/r.width));cy=Math.max(0,Math.min(1000,drag[3]-dy*v.h/r.height));view();});
+for(const event of ['pointerup','pointercancel'])window.addEventListener(event,()=>{drag=null;setTimeout(()=>dragged=false,100);});
+window.addEventListener('resize',()=>{if(data&&tab==='map')view();});
+$('csv').onclick=async()=>{try{const r=await req('/api/export'),uri=URL.createObjectURL(await r.blob()),a=el('a','');a.href=uri;a.download='city-history.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(uri),1000);}catch(e){$('msg').textContent=e.message;}};
+window.addEventListener('hashchange',()=>location.reload());
+init();
