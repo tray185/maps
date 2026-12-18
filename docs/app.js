@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const token=location.hash.match(/^#([A-Za-z0-9_-]{43})$/)?.[1];
+const token=null;
 const labels={held:'Захватили',lost:'Потеряли',failed:'Не взяли',war:'Осада',unknown:'Итог неизвестен',plan:'Цель'};
 const colors={held:'#287757',lost:'#873f60',failed:'#a64035',war:'#a46423',unknown:'#7b5d42',plan:'#345f93',none:'#294451'};
 const today=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
@@ -9,11 +9,9 @@ function el(tag,txt,parent){const n=document.createElement(tag);if(txt!=null)n.t
 function svg(tag,attrs,parent){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.append(n);return n;}
 function route(t){return location.origin+location.pathname+'#'+t;}
 async function req(url,method='GET',json){
-  const headers={};if(token)headers.Authorization='Bearer '+token;if(json)headers['Content-Type']='application/json';
-  const r=await fetch(url,{method,headers,body:json?JSON.stringify(json):undefined,cache:'no-store',referrerPolicy:'no-referrer'});
-  if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.error||'Не удалось выполнить запрос.');}
-  return r;
+  return atlasVault.request(url,method,json);
 }
+
 function links(){
   const place=$('generated');place.replaceChildren();
   for(const [role,key] of Object.entries(linkValues)){
@@ -124,7 +122,7 @@ async function init(){
   try{
     data=await (await req('/api/map')).json();
     $('title').textContent=data.name;$('mode').textContent=({owner:'Владелец',edit:'Редактирование',read:'Только просмотр'})[data.role];
-    $('links').hidden=data.role!=='owner';$('logout').hidden=!!token;$('board').hidden=false;
+    $('links').hidden=true;$('logout').hidden=false;$('board').hidden=false;
     const covered=new Set(data.polygons.map(p=>p.cityId)).size;
     $('geo').textContent=covered?'Контуры: '+covered+' объектов. Источник: '+data.source+'.':'Показаны координаты городов. Точные игровые границы пока не подключены.';
     drawAxes();render();
@@ -148,9 +146,6 @@ $('clanForm').onsubmit=async e=>{
   e.preventDefault();const button=$('proceed');button.disabled=true;$('loginError').textContent='';
   try{
     const name=$('name').value;
-    if(document.documentElement.hasAttribute('data-static')){
-      $('loginError').textContent='Вход по паролю ещё не подключён к этому адресу.';return;
-    }
     if(stage==='name'){
       const x=await (await req('/api/clan/check','POST',{name})).json();
       setLoginStage(x.registered?'login':'register',x.requireCode===true);return;
@@ -177,6 +172,24 @@ $('world').onpointerdown=e=>{dragged=false;drag=[e.clientX,e.clientY,cx,cy];};
 window.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];if(Math.abs(dx)+Math.abs(dy)<5)return;const r=$('world').getBoundingClientRect(),v=view();dragged=true;cx=Math.max(0,Math.min(1000,drag[2]-dx*v.w/r.width));cy=Math.max(0,Math.min(1000,drag[3]-dy*v.h/r.height));view();});
 for(const event of ['pointerup','pointercancel'])window.addEventListener(event,()=>{drag=null;setTimeout(()=>dragged=false,100);});
 window.addEventListener('resize',()=>{if(data&&tab==='map')view();});
-$('csv').onclick=async()=>{try{const r=await req('/api/export'),uri=URL.createObjectURL(await r.blob()),a=el('a','');a.href=uri;a.download='city-history.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(uri),1000);}catch(e){$('msg').textContent=e.message;}};
+$('backup').onclick=()=>{
+  try{
+    const uri=URL.createObjectURL(new Blob([atlasVault.backup()],{type:'application/json'})),a=el('a','');
+    a.href=uri;a.download='emberwing-'+today()+'.ewatlas';document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(uri),1000);
+  }catch(e){$('msg').textContent=e.message;}
+};
+$('importBackup').onclick=()=>$('backupFile').click();
+$('backupFile').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    $('name').value=await atlasVault.importFile(f);setLoginStage('login');
+    $('cancelImport').hidden=false;$('back').hidden=true;
+    $('loginError').textContent='Введите пароль от этой резервной копии.';
+  }catch(e){$('loginError').textContent=e.message;}
+};
+$('cancelImport').onclick=()=>{
+  atlasVault.cancelImport();$('cancelImport').hidden=true;$('name').value='';$('password').value='';setLoginStage('name');
+};
 window.addEventListener('hashchange',()=>location.reload());
-if(document.documentElement.hasAttribute('data-static')){$('intro').hidden=false;}else{init();}
+$('intro').hidden=false;
