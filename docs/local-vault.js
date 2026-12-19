@@ -174,7 +174,7 @@ globalThis.atlasVault=(()=>{
      if(!res.ok)err('Не удалось загрузить координаты городов.');
      const data=await res.json();
      if(!Array.isArray(data.cities))err('Координаты городов недоступны.');
-     geo={cities:data.cities,polygons:data.polygons||[],source:data.source||null};
+     geo={cities:data.cities,polygons:data.polygons||[],grid:data.grid||null,source:data.source||null};
    }
    return geo;
  }

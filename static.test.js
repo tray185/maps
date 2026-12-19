@@ -34,9 +34,9 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   assert.match(await p.locator('header').evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
   assert.ok(await p.locator('.city-icon').count()>80);
   await p.locator('#q').fill('2004');
-  assert.equal(await p.locator('#borders .territory').count(),91,'every city or landmark has a territory');
-  assert.equal(await p.locator('#borders [data-geometry=verified]').count(),4);
-  assert.equal(await p.locator('#borders [data-geometry=schematic]').count(),87);
+  assert.equal(await p.locator('#borders .territory').count(),87,'all territories come from the game grid');
+  assert.equal(await p.locator('#borders [data-geometry=verified]').count(),87);
+  assert.equal(await p.locator('#borders [data-geometry=schematic]').count(),0);
   assert.equal(await p.locator('#world').getAttribute('viewBox'),'-22 -22 1044 1044');
   assert.ok(Math.abs(await p.locator('#marks .city-name').evaluate(el=>el.getScreenCTM().a*Number(el.getAttribute('font-size')))-15)<.1);
   assert.ok(await p.locator('#marks .rank').evaluate(el=>el.getScreenCTM().a*Number(el.getAttribute('font-size')))>=13.9);
@@ -50,9 +50,7 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   assert.equal(await territory.getAttribute('data-ownership'),'past');
   assert.equal(await territory.locator('.territory-fill').evaluate(el=>getComputedStyle(el).fill),before);
   assert.equal(await territory.locator('.territory-hatch').getAttribute('fill'),'url(#previously-held)');
-  await p.locator('#onlyVerified').check();
-  assert.equal(await p.locator('#borders .territory').count(),4);
-  await p.locator('#onlyVerified').uncheck();
+  assert.equal(await p.locator('#onlyVerified').isVisible(),false);
   await p.locator('#world').dispatchEvent('wheel',{deltaY:-300});
   assert.equal(await p.locator('#world').getAttribute('viewBox'),'-22 -22 1044 1044');
   await p.getByRole('button',{name:'Править'}).first().click();await p.locator('#eventNote').fill('Corrected loss');

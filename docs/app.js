@@ -4,7 +4,7 @@ const token=null;
 const labels={held:'Захватили',lost:'Потеряли',failed:'Не взяли',war:'Осада',unknown:'Итог неизвестен',plan:'Цель'};
 
 const today=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
-let data,active,tab='map',editing=null,linkValues={},schematic=[];
+let data,active,tab='map',editing=null,linkValues={},schematic=[],original=[];
 function el(tag,txt,parent){const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(parent)parent.append(n);return n;}
 function svg(tag,attrs,parent){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.append(n);return n;}
 function route(t){return location.origin+location.pathname+'#'+t;}
@@ -63,7 +63,18 @@ function cityScheme(cities,verified){
       if(d<best){best=d;closest=c.id;}
     }return closest;
   }));
-  const regions=new Map(open.map(c=>[c.id,{cityId:c.id,fill:[],edges:[]}]));
+  return gridRegions(cells,X,Y,open,false);
+}
+function originalScheme(cities,grid){
+  const {n,bs,ids}=grid;
+  const axis=Array.from({length:Math.min(n,Math.ceil(999/bs))+1},(_,i)=>Math.min(999,i*bs));
+  const w=axis.length-1;
+  const cells=Array.from({length:w},(_,row)=>ids.slice(row*n,row*n+w));
+  return gridRegions(cells,axis,axis,cities,true);
+}
+function gridRegions(cells,X,Y,cities,official){
+  const W=X.length-1,H=Y.length-1;
+  const regions=new Map(cities.map(c=>[c.id,{cityId:c.id,fill:[],edges:[],official}]));
   const cell=(i,j)=>cells[j]?.[i]??null;
   for(let j=0;j<H;j++){
     for(let i=0;i<W;i++){
@@ -92,10 +103,10 @@ function draw(){
   const shown=data.cities.filter(match);
   const pointsById=new Map(data.cities.map(c=>[c.id,c]));
   const pointList=pts=>pts.map(([x,y])=>x+','+(1000-y)).join(' ');
-  for(const p of [...($('onlyVerified').checked?[]:schematic),...data.polygons]){
+  for(const p of data.grid?original:[...($('onlyVerified').checked?[]:schematic),...data.polygons]){
     const c=pointsById.get(p.cityId);if(!c)continue;
-    const approx=!p.points,state=territoryState(c.id),tag=approx?'path':'polygon';
-    const fill=approx?{d:p.fill}:{points:pointList(p.points)},edge=approx?{d:p.edges}:fill;
+    const approx=!p.points&&!p.official,state=territoryState(c.id),tag=p.points?'polygon':'path';
+    const fill=p.points?{points:pointList(p.points)}:{d:p.fill},edge=p.points?fill:{d:p.edges};
     const region=svg('g',{'data-city':c.id,'data-ownership':state,'data-geometry':approx?'schematic':'verified',class:'territory'+(c===active?' territory-active':'')},borders);
     svg(tag,{...fill,class:'territory-fill'},region);
     if(state==='past')svg(tag,{...fill,fill:'url(#previously-held)',class:'territory-hatch'},region);
@@ -208,9 +219,12 @@ async function init(){
     data=await (await req('/api/map')).json();
     $('title').textContent=data.name;$('mode').textContent=({owner:'Владелец',edit:'Редактирование',read:'Только просмотр'})[data.role];
     $('links').hidden=true;$('logout').hidden=false;$('board').hidden=false;
-    schematic=cityScheme(data.cities,data.polygons);
+    if(data.grid){
+      original=originalScheme(data.cities,data.grid);
+      $('verified').hidden=true;$('approxLegend').hidden=true;
+    }else schematic=cityScheme(data.cities,data.polygons);
     const covered=new Set(data.polygons.map(p=>p.cityId)).size;
-    $('geo').textContent='Сплошные границы: '+covered+' сверены с игрой. Пунктир: '+schematic.length+' построены по координатам городов и могут отличаться от игры.';
+    $('geo').textContent=data.grid?'Границы из игры: '+original.length+' территорий. Цвета отражают только записи вашего клана.':'Сплошные границы: '+covered+' сверены с игрой. Пунктир: '+schematic.length+' построены по координатам городов и могут отличаться от игры.';
     render();
   }catch(e){if(token)$('msg').textContent=e.message;else{$('intro').hidden=false;$('name').focus();}}
 }
