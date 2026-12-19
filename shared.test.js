@@ -81,6 +81,20 @@ test('static shared entry point, protected sessions across devices, password rot
   restart.cookie=liveCookie;assert.equal((await restart.json('/api/clan/restore','POST',{})).value.restored,false);
  }finally{await site.close();rmSync(folder,{recursive:true,force:true});}
 });
+test('open registration does not grant guest access or let anyone recreate an existing clan',async()=>{
+ const site=await boot({createKey:''});
+ try{
+  const guest=site.client(),owner=site.client();
+  assert.deepEqual((await guest.json('/api/clan/check','POST',{name:'Open atlas'})).value,{registered:false,requireCode:false});
+  await guest.json('/api/map','GET',undefined,404);
+  await owner.json('/api/clan/register','POST',{name:'Open atlas',password:'abc123'},201);
+  assert.deepEqual((await guest.json('/api/clan/check','POST',{name:'OPEN ATLAS'})).value,{registered:true,requireCode:false});
+  await guest.json('/api/clan/register','POST',{name:'open atlas',password:'other999'},409);
+  await guest.json('/api/clan/login','POST',{name:'open atlas',password:'other999'},401);
+  await guest.json('/api/clan/login','POST',{name:'open atlas',password:'abc123'});
+  assert.equal((await guest.json('/api/map')).value.role,'edit');
+ }finally{await site.close();}
+});
 test('archive import is isolated, append-only, atomic, and repeatable without duplicates',async()=>{
  const site=await boot();
  try{

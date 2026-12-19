@@ -297,10 +297,11 @@ function makeServer({dbPath=':memory:',createKey='',secureCookies=false,publicOr
 module.exports={makeServer};
 if(require.main===module){
   const host=process.env.ATLAS_HOST||'127.0.0.1',port=Number(process.env.ATLAS_PORT||process.env.PORT||8765);
-  const createKey=process.env.ATLAS_CREATE_KEY||'';
+  const openRegistration=process.env.ATLAS_OPEN_REGISTRATION==='1';
+  const createKey=openRegistration?'':process.env.ATLAS_CREATE_KEY||'';
   const publicOrigin=process.env.ATLAS_PUBLIC_ORIGIN||'';
   const production=process.env.NODE_ENV==='production'||publicOrigin!==''||!['127.0.0.1','::1'].includes(host);
-  if(production&&createKey.length<24)throw Error('Set ATLAS_CREATE_KEY (at least 24 characters) before hosting publicly.');
+  if(production&&!openRegistration&&createKey.length<24)throw Error('Set ATLAS_CREATE_KEY (at least 24 characters) or explicitly allow open registration with ATLAS_OPEN_REGISTRATION=1.');
   if(production&&(!publicOrigin.startsWith('https://')||new URL(publicOrigin).origin!==publicOrigin))throw Error('Set ATLAS_PUBLIC_ORIGIN to the exact HTTPS origin without a trailing slash.');
   const dbPath=process.env.ATLAS_DB||path.join(appRoot,'private','atlas.sqlite');
   makeServer({dbPath,createKey,secureCookies:production||process.env.ATLAS_SECURE_COOKIES==='1',publicOrigin,trustProxy:process.env.ATLAS_TRUST_PROXY==='1'}).listen(port,host,()=>console.log('Emberwing Atlas: http://'+host+':'+port+'/'));
