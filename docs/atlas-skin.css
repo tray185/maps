@@ -145,3 +145,76 @@ header h1{font-family:Georgia,"Times New Roman",serif;font-weight:700;letter-spa
   .brand-dragon img{width:60px;height:60px}
   .brand-dragon span{display:none}
 }
+
+/* A compact touch layout over the same atlas and data, without map zoom. */
+.mobile-nav-actions,.city-dock{display:none}
+.city-sheet{padding:0}
+@media(max-width:680px){
+  html.atlas-sheet-open{overflow:hidden;overscroll-behavior:none}
+  button,a,#world{-webkit-tap-highlight-color:transparent}
+  button:active{border-color:var(--focus)}
+  main{padding:max(7px,env(safe-area-inset-top)) max(7px,env(safe-area-inset-right)) 12px max(7px,env(safe-area-inset-left))}
+  main:has(#cityDock:not([hidden])){padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+  header{min-height:62px;padding:7px 10px;margin-bottom:8px;gap:8px;border-radius:12px}
+  header .kicker{font-size:9px}
+  header h1{font-size:clamp(21px,6.1vw,29px);line-height:1.04;overflow-wrap:anywhere}
+  header #mode{font-size:11px}
+  .brand-dragon img{width:44px;height:44px}
+  .brand-dragon span{display:none}
+  #msg:empty{display:none}
+  #tabs{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:5px;margin-bottom:7px;padding:4px}
+  #tabs .tab-group{flex-wrap:nowrap;gap:2px}
+  #tabs [data-tab]:not([data-tab=map]):not([data-tab=list]){display:none}
+  #tabs .tab-group button{min-height:44px;min-width:50px;padding:6px 6px;font-size:12px}
+  .mobile-nav-actions{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:4px;min-width:0}
+  .mobile-nav-actions select{width:100%;min-width:0;min-height:44px;padding:5px 3px;font-size:16px;text-overflow:ellipsis}
+  #mobileTools{width:44px;min-height:44px;padding:1px;font-size:23px;line-height:1}
+  #tabs .utility-group{display:none;grid-column:1/-1;flex-wrap:wrap;padding:4px 1px 1px}
+  #tabs.tools-open .utility-group{display:flex}
+  #tabs .utility-group button{min-height:44px}
+  .toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,38%);gap:5px;margin-bottom:4px}
+  .toolbar input[type=search],.toolbar select{width:100%;min-width:0;max-width:none;min-height:44px;padding:7px;font-size:16px}
+  .toolbar .filter-switch{grid-column:1/-1;min-height:44px}
+  .territory-legend{gap:3px;padding:4px 0}
+  .territory-legend span{font-size:11px;padding:2px 4px;gap:4px}
+  .legend-note{font-size:10px;line-height:1.2;margin:2px 0 5px}
+  .layout{display:block}
+  .layout>div:first-child{display:flex;flex-direction:column}
+  #territoryLegend{order:0}
+  #map{order:1}
+  .legend-note{order:2;margin:5px 1px 2px}
+  #geo{order:3}
+  #table{order:4}
+  #map .marker:has(.city-mobile-marker){filter:none}
+  #map .city-mobile-marker{fill:#fff5da;stroke:#775039;stroke-width:1.2}
+  #map .marker.is-ours .city-mobile-marker{fill:#c4ebcf;stroke:#23623d}
+  #map .marker.is-past .city-mobile-marker{fill:#ffe0a2;stroke:#795125}
+  #map .city-mobile-rank{fill:#412b20;font-weight:800;pointer-events:none}
+  #map .marker.marker-neighbor .city-mobile-marker{stroke:#135690}
+  #map{width:100%;border-radius:11px}
+  #table{max-height:none;overflow:visible;padding:3px}
+  #table button,.intro button,.intro input,.intro select{min-height:44px}
+  .intro input,.intro select{font-size:16px}
+  .intro input[type=checkbox]{min-height:0}
+  .intro .filter-switch{min-height:44px}
+  #cityDock:not([hidden]){display:block;position:fixed;z-index:5;left:max(7px,env(safe-area-inset-left));right:max(7px,env(safe-area-inset-right));bottom:max(6px,env(safe-area-inset-bottom));max-width:530px;margin-inline:auto}
+  #openCitySheet{width:100%;min-height:48px;display:flex;justify-content:space-between;align-items:center;text-align:left;background:#fdf3dd;border-color:#956338;box-shadow:0 4px 18px #3a24174e;padding:4px 12px}
+  .city-dock-copy{display:grid;min-width:0;line-height:1.12}
+  .city-dock-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .city-dock-copy small{color:#694f3d;font-weight:600;margin-top:3px}
+  .city-dock-arrow{margin-left:8px;font-size:24px}
+  .city-sheet{position:fixed;inset:auto 0 0;width:100%;max-width:530px;height:auto;max-height:88vh;max-height:88dvh;margin:0 auto;border:1px solid #bc9a74;border-bottom:0;border-radius:17px 17px 0 0;background:#fff7e7;color:var(--text);box-shadow:0 -8px 36px #3524155c;overflow:hidden}
+  .city-sheet[open]{display:flex;flex-direction:column}
+  .city-sheet::backdrop{background:#33261880}
+  .city-sheet-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px max(10px,env(safe-area-inset-right)) 4px max(10px,env(safe-area-inset-left));background:#f9ecd5;border-bottom:1px solid var(--line);flex:none}
+  .city-sheet-top h2{font-size:15px;margin:0}
+  .city-sheet-top button{min-height:44px;min-width:72px}
+  #citySheetBody{min-height:0;overflow:auto;overscroll-behavior:contain}
+  #citySheetBody #city{position:static;max-height:none;padding:10px max(11px,env(safe-area-inset-right)) max(15px,env(safe-area-inset-bottom)) max(11px,env(safe-area-inset-left));border:0;border-radius:0;background:transparent;overflow:visible;box-shadow:none}
+  #citySheetBody #city h2{font-size:23px;line-height:1.12;overflow-wrap:anywhere}
+  #citySheetBody #city button,#citySheetBody #city input,#citySheetBody #city select,#citySheetBody #city a{min-height:44px}
+  #citySheetBody #city input,#citySheetBody #city select,#citySheetBody #city textarea{font-size:16px}
+  #citySheetBody #city a{display:inline-flex;align-items:center}
+  #citySheetBody .city-neighbor-list button{font-size:13px;padding:5px 9px}
+  #citySheetBody .saved-msg{color:#245b3a}
+}

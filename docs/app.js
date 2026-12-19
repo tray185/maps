@@ -35,7 +35,7 @@ function territoryState(id){return ownership(id)==='held'?'ours':hist(id).some(e
 function status(id){return ({held:'У нас',lost:'Потеряли'})[ownership(id)]||labels[paint(id)]||'Без записи';}
 function match(c){const q=$('q').value.trim().toLocaleLowerCase().replace(/[,;\s]+/g,' ');return (!$('lv').value||Number($('lv').value)===c.lv)&&[c.name,c.id,c.x+' '+c.y].some(k=>String(k).toLocaleLowerCase().includes(q));}
 
-function focus(c){active=c;editing=null;render();}
+function focus(c){active=c;editing=null;render();openCitySheet();}
 // Reconstruct only a schematic from public city positions. Measured outlines are independent.
 function cityScheme(cities,verified){
   const known=new Set(verified.map(p=>p.cityId));
@@ -108,7 +108,7 @@ function gridRegions(cells,X,Y,cities,official){
   }
   return [...regions.values()].filter(p=>p.fill.length).map(p=>({...p,fill:p.fill.join(''),edges:p.edges.join('')}));
 }
-function pickCity(c){active=c;editing=null;render();}
+function pickCity(c){active=c;editing=null;render();if(atlasTouchLayout()&&!$('citySheet').open)$('openCitySheet').focus({preventScroll:true});}
 function draw(){
   const world=$('world'),layer=$('marks'),borders=$('borders');
   layer.replaceChildren();borders.replaceChildren();
@@ -116,7 +116,7 @@ function draw(){
   const r=world.getBoundingClientRect();
   const px=Math.min(r.width,r.height)/1044||1;
   const standard=1/px;
-  const shown=data.cities.filter(match);
+  const shown=data.cities.filter(match),compact=atlasTouchLayout();
   const pointsById=new Map(data.cities.map(c=>[c.id,c]));
   const near=neighbors.get(active?.id);
   const pointList=pts=>pts.map(([x,y])=>x+','+(1000-y)).join(' ');
@@ -149,7 +149,7 @@ function draw(){
     // Keep the entire name on the map, including the cities near the southern edge.
     const top=y+22+nameHeight>1000*px+15?y-nameHeight-18:y+22;
     const box=[left,top,w,nameHeight];
-    if(c===active||(!occupied.some(b=>intersects(box,b))&&!markerBoxes.some(([other,...b])=>other!==c&&intersects(box,b)))){
+    if(c===active||((!compact||shown.length<=5)&&!occupied.some(b=>intersects(box,b))&&!markerBoxes.some(([other,...b])=>other!==c&&intersects(box,b)))){
       occupied.push(box);placements.set(c.id,{w,dx:left-x,dy:top-y});
     }
   }
@@ -157,6 +157,12 @@ function draw(){
     const isActive=c===active,s=standard;
     const g=svg('g',{transform:'translate('+c.x+' '+(1000-c.y)+') scale('+s+')',class:'marker is-'+territoryState(c.id)+(isActive?' is-active':'')+(near?.has(c.id)?' marker-neighbor':''),'data-city':c.id,role:'button',tabindex:'0','aria-label':c.name+(c.lv<7?' · уровень '+c.lv:'')},layer);
     svg('title',{},g).textContent=c.name+(c.lv<7?' · уровень '+c.lv:'')+' · '+status(c.id);
+    if(compact&&!isActive&&c.lv<7&&shown.length>5){
+      svg('circle',{r:8.25,class:'city-mobile-marker'},g);
+      svg('text',{x:0,y:3.6,'text-anchor':'middle','font-size':10.5,class:'city-mobile-rank'},g).textContent=c.lv;
+      g.onclick=()=>pickCity(c);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pickCity(c);}};
+      continue;
+    }
     if(c.lv<7)svg('use',{href:'#castle',x:0,y:-4,class:'city-icon'},g);
     else svg('text',{x:0,y:0,fill:'#b27a2f',class:'rank','font-size':19,'text-anchor':'middle'},g).textContent=c.id===7000?'♛':'♜';
     // Every ordinary city has a legible level badge even if its long name won't fit.
@@ -238,7 +244,11 @@ function showCity(){
     form.onsubmit=async e=>{e.preventDefault();b.disabled=true;notice.textContent='';try{
       const payload={cityId:c.id,kind:k.value,day:d.value,note:n.value};
       const r=await req(existing?'/api/events/'+existing.id:'/api/events',existing?'PUT':'POST',payload);
-      data.events=(await r.json()).events;editing=null;render();$('msg').textContent=existing?'Правка сохранена.':'Запись добавлена.';
+      data.events=(await r.json()).events;editing=null;render();
+      const confirmation=existing?'Правка сохранена.':'Запись добавлена.';
+      const feedback=$('citySheet').open?$('formError'):null;
+      if(feedback){feedback.classList.add('saved-msg');feedback.textContent=confirmation;}
+      else $('msg').textContent=confirmation;
     }catch(e){notice.textContent=e.message;b.disabled=false;}};
   }
   el('h3','История города',pane);
@@ -249,6 +259,90 @@ function showCity(){
   }
   if(!hist(c.id).length)el('p','Здесь пока нет записей.',pane).className='dim';
 }
+const touchLayout=window.matchMedia('(max-width:680px)');
+const desktopCityHome=$('city').parentElement;
+let sheetSerial=0,sheetHistory=null,sheetClosing=false,startedOnBackdrop=false;
+function atlasTouchLayout(){return touchLayout.matches&&typeof $('citySheet').showModal==='function';}
+function updateCityDock(){
+  const show=atlasTouchLayout()&&Boolean(active);
+  $('cityDock').hidden=!show;
+  if(show)$('cityDockName').textContent=active.name;
+}
+function adaptCitySheet(){
+  if(atlasTouchLayout()){
+    if($('city').parentElement!==$('citySheetBody'))$('citySheetBody').append($('city'));
+  }else{
+    if($('citySheet').open)closeCitySheet();
+    if($('city').parentElement!==desktopCityHome)desktopCityHome.append($('city'));
+  }
+  updateCityDock();
+}
+function openCitySheet(){
+  const sheet=$('citySheet');
+  if(!atlasTouchLayout()||!active||sheet.open)return;
+  adaptCitySheet();
+  sheet.showModal();
+  document.documentElement.classList.add('atlas-sheet-open');
+  $('citySheetBody').scrollTop=0;
+  try{
+    sheetHistory='atlas-city-'+Date.now()+'-'+(++sheetSerial);
+    history.pushState({...history.state,atlasSheet:sheetHistory},'',location.href);
+  }catch{sheetHistory=null;}
+}
+function finishCitySheet(){
+  const sheet=$('citySheet');
+  sheetHistory=null;sheetClosing=false;
+  if(sheet.open)sheet.close();
+  document.documentElement.classList.remove('atlas-sheet-open');
+  if(!$('cityDock').hidden)$('openCitySheet').focus({preventScroll:true});
+}
+function closeCitySheet(){
+  if(!$('citySheet').open||sheetClosing)return;
+  if(sheetHistory&&history.state?.atlasSheet===sheetHistory){
+    sheetClosing=true;
+    history.back();
+    setTimeout(()=>{
+      if(!sheetClosing)return;
+      if(history.state?.atlasSheet===sheetHistory){
+        try{
+          const state={...history.state};delete state.atlasSheet;
+          history.replaceState(state,'',location.href);
+        }catch{}
+      }
+      finishCitySheet();
+    },500);
+  }else finishCitySheet();
+}
+function backdropHit(e){
+  const r=$('citySheet').getBoundingClientRect();
+  return e.target===$('citySheet')&&(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right);
+}
+$('openCitySheet').onclick=openCitySheet;
+$('closeCitySheet').onclick=closeCitySheet;
+$('citySheet').addEventListener('cancel',e=>{e.preventDefault();closeCitySheet();});
+$('citySheet').addEventListener('pointerdown',e=>{startedOnBackdrop=backdropHit(e);});
+$('citySheet').addEventListener('click',e=>{if(startedOnBackdrop&&backdropHit(e))closeCitySheet();startedOnBackdrop=false;});
+window.addEventListener('popstate',()=>{
+  if($('citySheet').open&&history.state?.atlasSheet!==sheetHistory)finishCitySheet();
+});
+if(touchLayout.addEventListener)touchLayout.addEventListener('change',adaptCitySheet);
+else touchLayout.addListener(adaptCitySheet);
+adaptCitySheet();
+function mobileTools(open){
+  $('tabs').classList.toggle('tools-open',open);
+  $('mobileTools').setAttribute('aria-expanded',String(open));
+}
+$('mobileTools').onclick=()=>mobileTools($('mobileTools').getAttribute('aria-expanded')!=='true');
+$('atlasTools').addEventListener('click',e=>{
+  if(!touchLayout.matches||!e.target.closest('button'))return;
+  mobileTools(false);
+  if(e.target.id!=='changePassword')$('mobileTools').focus({preventScroll:true});
+});
+$('mobileTab').onchange=()=>{
+  const target=$('mobileTab').value;
+  if(!target)return;
+  tab=target;mobileTools(false);render();
+};
 function territoryCounts(){
   const counts={ours:0,other:0,past:0};
   for(const p of original)counts[territoryState(p.cityId)]++;
@@ -258,9 +352,12 @@ function territoryCounts(){
 }
 function render(){
   territoryCounts();
-  document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+  document.querySelectorAll('[data-tab]').forEach(b=>{
+    const current=b.dataset.tab===tab;b.classList.toggle('active',current);b.setAttribute('aria-pressed',String(current));
+  });
+  $('mobileTab').value=tab==='map'||tab==='list'?'':tab;
   $('map').hidden=tab!=='map';$('territoryLegend').hidden=tab!=='map';$('table').hidden=tab==='map';$('geo').hidden=tab!=='map';
-  if(tab==='map')draw();else drawList();showCity();
+  if(tab==='map')draw();else drawList();showCity();updateCityDock();
 }
 async function init(){
   try{
@@ -314,7 +411,7 @@ document.querySelectorAll('[data-renew],[data-revoke]').forEach(b=>b.onclick=asy
   b.disabled=true;const scope=b.dataset.renew||b.dataset.revoke;
   try{const r=await (await req('/api/share','POST',{scope,mode:b.dataset.renew?'renew':'revoke'})).json();linkValues[scope]=r.token;links();$('msg').textContent=r.token?'Новая ссылка готова.':'Ссылка отозвана.';}catch(e){$('msg').textContent=e.message;}finally{b.disabled=false;}
 });
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();});
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;mobileTools(false);render();});
 $('q').oninput=()=>{const found=data.cities.filter(match);if(found.length===1){active=found[0];editing=null;}render();};
 $('lv').onchange=render;
 $('onlyVerified').onchange=draw;
