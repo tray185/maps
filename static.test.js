@@ -4,7 +4,7 @@ const {chromium}=require(process.env.ATLAS_PLAYWRIGHT||'playwright');
 const {createServer}=require('node:http'), {once}=require('node:events');
 const {readFileSync}=require('node:fs'), {join}=require('node:path');
 test('static atlas: edit, reopen, isolate, reject wrong password, import encrypted backup without API',async()=>{
- const files={'/maps/':['index.html','text/html'],'/maps/app.js':['app.js','application/javascript'],'/maps/local-vault.js':['local-vault.js','application/javascript'],'/maps/atlas-skin.css':['atlas-skin.css','text/css'],'/maps/geography.json':['geography.json','application/json']};
+ const files={'/maps/':['index.html','text/html'],'/maps/app.js':['app.js','application/javascript'],'/maps/local-vault.js':['local-vault.js','application/javascript'],'/maps/atlas-skin.css':['atlas-skin.css','text/css'],'/maps/geography.json':['geography.json','application/json'],'/maps/emberwing-bot-dragon.jpg':['emberwing-bot-dragon.jpg','image/jpeg']};
  const requests=[];
  const server=createServer((req,res)=>{
    requests.push(req.url);const f=files[req.url.split("?")[0]];
@@ -32,6 +32,8 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   await p.locator('#logout').click();await p.locator('#name').waitFor();
   await name(p,'Test Clan A');await p.locator('#password').fill(password);await p.getByRole('button',{name:'Войти'}).click();await p.locator('#title').getByText('Test Clan A',{exact:true}).waitFor();
   assert.match(await p.locator('header').evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
+  await p.waitForFunction(()=>document.getElementById('brandDragon').naturalWidth===320);
+  assert.equal(await p.locator('body').evaluate(el=>getComputedStyle(el).colorScheme),'light');
   assert.ok(await p.locator('.city-icon').count()>80);
   await p.locator('#q').fill('2004');
   assert.equal(await p.locator('#borders .territory').count(),87,'all territories come from the game grid');
