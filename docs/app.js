@@ -1,6 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const token=null;
+const shared=document.documentElement.hasAttribute('data-shared');
+let sharedWrites=0, sharedFetch=false;
 const labels={held:'Захватили',lost:'Потеряли',failed:'Не взяли',war:'Осада',unknown:'Итог неизвестен',plan:'Цель'};
 
 const today=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
@@ -9,7 +11,12 @@ function el(tag,txt,parent){const n=document.createElement(tag);if(txt!=null)n.t
 function svg(tag,attrs,parent){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.append(n);return n;}
 function route(t){return location.origin+location.pathname+'#'+t;}
 async function req(url,method='GET',json){
-  return atlasVault.request(url,method,json);
+  if(!shared)return atlasVault.request(url,method,json);
+  const options={method,credentials:'same-origin',cache:'no-store'};
+  if(json!==undefined){ options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(json); }
+  let r;try{r=await fetch(url,options);}catch{throw Error('Общий журнал недоступен. Проверьте подключение и повторите.');}
+  if(!r.ok){const failure=await r.json().catch(()=>({}));throw Error(failure.error||'Не удалось выполнить действие.');}
+  return r;
 }
 
 function links(){
@@ -243,13 +250,15 @@ function showCity(){
     const notice=el('p','',form);notice.id='formError';notice.setAttribute('role','status');
     form.onsubmit=async e=>{e.preventDefault();b.disabled=true;notice.textContent='';try{
       const payload={cityId:c.id,kind:k.value,day:d.value,note:n.value};
+      if(shared&&existing?.updated)payload.expectedUpdated=existing.updated;
+      if(shared)sharedWrites++;
       const r=await req(existing?'/api/events/'+existing.id:'/api/events',existing?'PUT':'POST',payload);
       data.events=(await r.json()).events;editing=null;render();
       const confirmation=existing?'Правка сохранена.':'Запись добавлена.';
       const feedback=$('citySheet').open?$('formError'):null;
       if(feedback){feedback.classList.add('saved-msg');feedback.textContent=confirmation;}
       else $('msg').textContent=confirmation;
-    }catch(e){notice.textContent=e.message;b.disabled=false;}};
+    }catch(e){notice.textContent=e.message;b.disabled=false;}finally{if(shared)sharedWrites++;}};
   }
   el('h3','История города',pane);
   for(const e of hist(c.id)){
@@ -364,6 +373,7 @@ async function init(){
     data=await (await req('/api/map')).json();
     $('title').textContent=data.name;$('mode').textContent=({owner:'Владелец',edit:'Редактирование',read:'Только просмотр'})[data.role];
     $('links').hidden=true;$('logout').hidden=false;$('board').hidden=false;
+    if(shared){$('refreshShared').hidden=false;$('bringArchive').hidden=false;$('changePassword').hidden=!data.canRotatePassword;}
     if(data.grid){
       original=originalScheme(data.cities,data.grid);
       neighbors=neighborIndex(data.grid,data.cities);
@@ -381,6 +391,7 @@ function setLoginStage(next,requireCode=false){
   if(next==='name')$('rememberLogin').checked=false;
   $('name').readOnly=next!=='name';$('back').hidden=next==='name';$('createKeyStep').hidden=!requireCode;
   $('password').required=next!=='name';$('confirmPass').required=next==='register';$('key').required=next==='register'&&requireCode;
+  $('ownerCodeStep').hidden=!shared||next!=='register';
   $('password').autocomplete=next==='register'?'new-password':'current-password';
   $('loginTitle').textContent=next==='register'?'Создать карту клана':'Вход в атлас';
   $('passLabel').textContent=next==='register'?'Придумайте пароль (от 6 символов)':'Пароль клана';
@@ -388,7 +399,7 @@ function setLoginStage(next,requireCode=false){
   $('loginError').textContent='';
   $(next==='name'?'name':'password').focus();
 }
-$('back').onclick=()=>{$('password').value='';$('confirmPass').value='';$('key').value='';setLoginStage('name');};
+$('back').onclick=()=>{$('password').value='';$('confirmPass').value='';$('key').value='';$('ownerSetup').value='';setLoginStage('name');};
 $('clanForm').onsubmit=async e=>{
   e.preventDefault();const button=$('proceed');button.disabled=true;$('loginError').textContent='';
   try{
@@ -400,8 +411,8 @@ $('clanForm').onsubmit=async e=>{
     const password=$('password').value;
     if(stage==='register'&&password!==$('confirmPass').value){$('loginError').textContent='Пароли не совпадают.';return;}
     const remember=$('rememberLogin').checked;
-    const reply=await (await req('/api/clan/'+stage,'POST',{name,password,key:$('key').value,remember})).json();
-    $('password').value='';$('confirmPass').value='';$('key').value='';$('intro').hidden=true;await init();
+    const reply=await (await req('/api/clan/'+stage,'POST',{name,password,key:$('key').value,remember,...(shared&&stage==='register'&&$('ownerSetup').value?{ownerCode:$('ownerSetup').value}:{})})).json();
+    $('password').value='';$('confirmPass').value='';$('key').value='';$('ownerSetup').value='';$('intro').hidden=true;await init();
     if(remember&&!reply.remembered)$('msg').textContent='Браузер не смог запомнить вход. Журнал открыт.';
   }catch(e){$('loginError').textContent=e.message;}finally{button.disabled=false;}
 };
@@ -432,14 +443,15 @@ passForm.onsubmit=async e=>{
   try{
     const current=$('oldPassword').value,next=$('newPassword').value;
     if(next!==$('repeatPassword').value)throw Error('Новые пароли не совпадают.');
-    await req('/api/clan/password','POST',{current,next});
+    await req('/api/clan/password','POST',{current,next,...(shared?{ownerCode:$('ownerRotate').value}:{})});
     passForm.reset();passForm.hidden=true;$('changePassword').setAttribute('aria-expanded','false');
-    $('msg').textContent='Пароль изменён. Скачайте новую резервную копию.';
+    $('msg').textContent=shared?'Пароль изменён. Остальным участникам нужно войти заново.':'Пароль изменён. Скачайте новую резервную копию.';
     $('changePassword').focus();
   }catch(e){$('pwError').textContent=e.message;}finally{button.disabled=false;}
 };
 $('backup').onclick=()=>{
   try{
+    if(shared){const a=el('a','');a.href='/api/export';a.download='emberwing-'+today()+'.csv';document.body.append(a);a.click();a.remove();return;}
     const uri=URL.createObjectURL(new Blob([atlasVault.backup()],{type:'application/json'})),a=el('a','');
     a.href=uri;a.download='emberwing-'+today()+'.ewatlas';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(uri),1000);
@@ -457,6 +469,51 @@ $('backupFile').onchange=async e=>{
 $('cancelImport').onclick=()=>{
   atlasVault.cancelImport();$('cancelImport').hidden=true;$('name').value='';$('password').value='';setLoginStage('name');
 };
+
+if(shared){
+  $('storageIntro').textContent='Один общий журнал для всех, кто входит с названием и паролем вашего клана. Данные вносятся вручную.';
+  $('importBackup').hidden=true;$('backup').textContent='Скачать журнал CSV';
+  $('ownerRotateStep').hidden=false;$('ownerRotate').required=true;
+  $('passwordNote').textContent='После смены пароля остальные устройства должны войти заново.';
+}
+const sharedImport=$('sharedImportForm');
+$('bringArchive').onclick=()=>{sharedImport.hidden=false;$('sharedArchive').focus();};
+$('cancelSharedImport').onclick=()=>{sharedImport.reset();$('sharedImportStatus').textContent='';sharedImport.hidden=true;};
+sharedImport.onsubmit=async e=>{
+  e.preventDefault();if(!shared||!data)return;
+  const b=e.submitter,out=$('sharedImportStatus');b.disabled=true;out.textContent='';
+  try{
+    const archive=await atlasVault.readArchive($('sharedArchive').files[0],$('sharedArchivePass').value);
+    $('sharedArchivePass').value='';
+    const norm=s=>s.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+    if(norm(archive.clan)!==norm(data.name))throw Error('Это архив другого клана. Ничего не импортировано.');
+    if(!archive.events.length){out.textContent='В архиве нет событий.';return;}
+    if(!confirm('Перенести '+archive.events.length+' записей в общий журнал «'+data.name+'»? Их смогут увидеть все, кто входит в этот клан. Локальная копия останется на месте.')){out.textContent='Перенос отменён.';return;}
+    sharedWrites++;
+    try{
+      const answer=await (await req('/api/import','POST',archive)).json();
+      data.events=answer.events;editing=null;render();
+      $('msg').textContent='Добавлено записей: '+answer.added+'. Уже было в журнале: '+answer.skipped+'.';
+      sharedImport.reset();sharedImport.hidden=true;
+    }finally{sharedWrites++;}
+  }catch(error){out.textContent=error.message;}finally{b.disabled=false;$('sharedArchivePass').value='';}
+};
+async function refreshShared(manual=false){
+  if(!shared||!data||sharedFetch||sharedWrites%2)return;
+  if(!manual&&(!sharedImport.hidden||editing!==null||active||document.visibilityState!=='visible'))return;
+  if(manual&&(editing!==null||$('eventNote')?.value.trim())&&!confirm('Обновить журнал и закрыть несохранённую правку?'))return;
+  const old=sharedWrites;sharedFetch=true;
+  try{
+    const result=await (await req('/api/map')).json();
+    if(old!==sharedWrites||!data)return;
+    const changed=JSON.stringify(result.events)!==JSON.stringify(data.events);
+    if(changed||manual){data.events=result.events;editing=null;render();}
+    if(manual)$('msg').textContent='Журнал обновлён.';
+  }catch(e){if(manual)$('msg').textContent=e.message;}finally{sharedFetch=false;}
+}
+$('refreshShared').onclick=()=>refreshShared(true);
+if(shared){window.addEventListener('focus',()=>refreshShared());setInterval(()=>refreshShared(),25000);}
+
 window.addEventListener('hashchange',()=>location.reload());
 (async()=>{
   try{

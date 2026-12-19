@@ -1,6 +1,10 @@
 *
 !server.js
-!app.js
-!index.html
-!geography.json
-!boundaries.json
+!container-init.js
+!docs/
+!docs/index.html
+!docs/app.js
+!docs/atlas-skin.css
+!docs/local-vault.js
+!docs/geography.json
+!docs/emberwing-bot-dragon.jpg

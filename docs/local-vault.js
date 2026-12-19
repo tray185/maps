@@ -283,6 +283,11 @@ globalThis.atlasVault=(()=>{
      if(!f||f.size>cap)err('Архив слишком большой.');
      const raw=await f.text(),t=parse(raw);incoming={raw,name:t.clan};return t.clan;
    },
+   readArchive:async(f,password)=>{
+     if(!f||f.size>cap)err('Архив слишком большой.');
+     const opened=await unlock(await f.text(),password);
+     return {clan:opened.name,events:[...opened.value.events].sort((a,b)=>a.id-b.id).map(({cityId,kind,day,note})=>({cityId,kind,day,note}))};
+   },
    cancelImport:()=>{incoming=null;},
    backup:()=>{requireOpen();return read(session.name)||session.raw;}
  };
