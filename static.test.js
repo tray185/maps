@@ -50,6 +50,9 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   const getIds=(selector,attr)=>p.locator(selector).evaluateAll((els,attr)=>els.map(el=>Number(el.getAttribute(attr))),attr);
   assert.deepEqual(numericSort(await getIds('#city [data-neighbor-id]','data-neighbor-id')),expectedNeighbors);
   assert.deepEqual(numericSort(await getIds('#borders .territory-neighbor','data-city')),expectedNeighbors);
+  const neighborRegion=p.locator('#borders .territory-neighbor[data-city="2005"]');
+  assert.equal(await neighborRegion.locator('.territory-fill').evaluate(el=>getComputedStyle(el).fill),'rgb(116, 191, 242)');
+  assert.equal(await p.locator('.swatch.neighbor').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(116, 191, 242)');
   assert.equal(await p.locator('#borders .territory').last().getAttribute('data-city'),'2004','selected borders are drawn on top');
   assert.equal(await p.locator('#countOther').textContent(),'87','legend excludes landmarks without a territory');
   assert.equal(await p.locator('#countOurs').textContent(),'0');
@@ -69,6 +72,10 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   assert.equal(await territory.getAttribute('data-ownership'),'ours');
   assert.equal(await p.locator('#city .ownership-badge').getAttribute('data-ownership'),'ours');
   assert.equal(await p.locator('#countOurs').textContent(),'1');
+  await p.locator('#city [data-neighbor-id="2005"]').click();
+  assert.equal(await territory.locator('.territory-fill').evaluate(el=>getComputedStyle(el).fill),'rgb(103, 190, 179)');
+  assert.equal(await territory.locator('.territory-trim').evaluate(el=>getComputedStyle(el).stroke),'rgb(20, 91, 55)');
+  await p.locator('#q').fill('2004');
   assert.notEqual(await territory.locator('.territory-fill').evaluate(el=>getComputedStyle(el).fill),before);
   await write('lost','Lost safely');
   assert.equal(await territory.getAttribute('data-ownership'),'past');
@@ -76,6 +83,10 @@ test('static atlas: edit, reopen, isolate, reject wrong password, import encrypt
   assert.equal(await p.locator('#countPast').textContent(),'1');
   assert.notEqual(await territory.locator('.territory-fill').evaluate(el=>getComputedStyle(el).fill),before);
   assert.equal(await territory.locator('.territory-hatch').getAttribute('fill'),'url(#previously-held)');
+  await p.locator('#city [data-neighbor-id="2005"]').click();
+  assert.equal(await territory.locator('.territory-fill').evaluate(el=>getComputedStyle(el).fill),'rgb(116, 191, 242)');
+  assert.equal(await territory.locator('.territory-hatch').getAttribute('fill'),'url(#previously-held)');
+  await p.locator('#q').fill('2004');
   assert.equal(await p.locator('#onlyVerified').isVisible(),false);
   await p.locator('#world').dispatchEvent('wheel',{deltaY:-300});
   assert.equal(await p.locator('#world').getAttribute('viewBox'),'-22 -22 1044 1044');

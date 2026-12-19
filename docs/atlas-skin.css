@@ -2,7 +2,7 @@
 :root{
   color-scheme:light;--page:#eee4d0;--surface:#fff9ec;--panel:#faf0dd;--line:#d7c5a5;
   --text:#302a25;--muted:#655a4d;--accent:#397153;--focus:#205b99;
-  --ours:#70b78e;--other:#e0d1b3;--past:#edc77f;--past-stroke:#795125;
+  --ours:#70b78e;--other:#e0d1b3;--past:#edc77f;--past-stroke:#795125;--neighbor:#74bff2;
 }
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -83,7 +83,7 @@ aside:has(form)>a{display:inline-block;margin:7px 0 2px}
 .swatch.ours{background:var(--ours);border-color:#377c56}
 .swatch.past{background:repeating-linear-gradient(141deg,var(--past) 0 4px,var(--past-stroke) 4px 6px,var(--past) 6px 9px);border-color:#9d6929}
 .swatch.approximate{height:0;border:0;border-top:2px dashed #89775c}
-.swatch.neighbor{background:transparent;border:2px solid #174e85}
+.swatch.neighbor{background:var(--neighbor);border-color:#174e85}
 .territory{--territory:var(--other);--border:#f8eaca}
 .territory[data-ownership=ours]{--territory:var(--ours);--border:#d8f6df}
 .territory[data-ownership=past]{--territory:var(--past);--border:#fff1cf}
@@ -92,7 +92,13 @@ aside:has(form)>a{display:inline-block;margin:7px 0 2px}
 .territory-edge{fill:none;stroke:#6c583e;stroke-width:2.4;stroke-linejoin:miter}
 .territory-trim{fill:none;stroke:var(--border);stroke-width:.7;opacity:.76;stroke-linejoin:miter}
 .territory[data-geometry=schematic] .territory-edge{stroke:#76614a;stroke-width:1.1;stroke-dasharray:3 2}
+/* Blue covers the entire adjacent area; ownership stays legible at its edge
+   and under the existing amber hatch for formerly held regions. */
+.territory.territory-neighbor .territory-fill{fill:var(--neighbor)}
 .territory.territory-neighbor .territory-trim{stroke:#135690;stroke-width:1.85;opacity:1}
+.territory.territory-neighbor[data-ownership=ours] .territory-fill{fill:#67beb3}
+.territory.territory-neighbor[data-ownership=ours] .territory-trim{stroke:#145b37;stroke-width:2.1}
+.territory.territory-neighbor[data-ownership=past] .territory-hatch{opacity:1}
 .territory.territory-active .territory-trim,.territory:hover .territory-trim{stroke:#392214;stroke-width:2.45;opacity:1}
 .marker.marker-neighbor .city-sign{stroke:#135690 !important}
 .ownership-badge{display:inline-block;border:1px solid #c4ae8c;border-radius:999px;background:#f2e6cf;color:#493b2b;font-size:12px;font-weight:750;padding:3px 9px;margin:4px 0}
