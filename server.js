@@ -111,7 +111,7 @@ function makeServer({dbPath=':memory:',createKey='',secureCookies=false,publicOr
   }
   const events=m=>stmt('SELECT id,city_id AS cityId,kind,day,note,updated FROM events WHERE map_id=? ORDER BY day DESC,id DESC').all(m.id);
   const validPassword=p=>typeof p==='string'&&[...p].length>=6&&Buffer.byteLength(p)<=256;
-  const validOwnerCode=p=>typeof p==='string'&&[...p].length>=16&&Buffer.byteLength(p)<=256;
+  const validOwnerCode=validPassword;
   const hashPassword=async(password,salt)=>(await stretch(password,salt,64,{N:32768,r:8,p:1,maxmem:67108864})).toString('hex');
   async function authWork(fn){
     if(activeAuth>=4)bad(429,'Слишком много попыток. Попробуйте позже.');
@@ -158,7 +158,7 @@ function makeServer({dbPath=':memory:',createKey='',secureCookies=false,publicOr
         if(register&&login)bad(409,'Клан уже зарегистрирован. Войдите с паролем.');
         if(register&&createKey && (typeof o.key!=='string'||!eq(digest(o.key),digest(createKey))))bad(403,'Неверный код создания.');
         const ownerCode=register&&(o.ownerCode??'');
-        if(ownerCode!==false&&ownerCode!==''&&(!validOwnerCode(ownerCode)||ownerCode===o.password||ownerCode===createKey))bad(400,'Код владельца: от 16 символов, не совпадает с паролем или кодом создания.');
+        if(ownerCode!==false&&ownerCode!==''&&(!validOwnerCode(ownerCode)||ownerCode===o.password||ownerCode===createKey))bad(400,'Код владельца: от 6 символов, не совпадает с паролем или кодом создания.');
         const salt=login?.salt||randomBytes(16).toString('hex'),ownerSalt=ownerCode?randomBytes(16).toString('hex'):null;
         const [hash,ownerHash]=await authWork(async()=>[
           await hashPassword(o.password,salt),ownerCode?await hashPassword(ownerCode,ownerSalt):null,

@@ -87,12 +87,18 @@ test('open registration does not grant guest access or let anyone recreate an ex
   const guest=site.client(),owner=site.client();
   assert.deepEqual((await guest.json('/api/clan/check','POST',{name:'Open atlas'})).value,{registered:false,requireCode:false});
   await guest.json('/api/map','GET',undefined,404);
-  await owner.json('/api/clan/register','POST',{name:'Open atlas',password:'abc123'},201);
+  await owner.json('/api/clan/register','POST',{name:'Open atlas',password:'abc123',ownerCode:'own42'},400);
+  await owner.json('/api/clan/register','POST',{name:'Open atlas',password:'abc123',ownerCode:'abc123'},400);
+  await owner.json('/api/clan/register','POST',{name:'Open atlas',password:'abc123',ownerCode:'own427'},201);
   assert.deepEqual((await guest.json('/api/clan/check','POST',{name:'OPEN ATLAS'})).value,{registered:true,requireCode:false});
   await guest.json('/api/clan/register','POST',{name:'open atlas',password:'other999'},409);
   await guest.json('/api/clan/login','POST',{name:'open atlas',password:'other999'},401);
   await guest.json('/api/clan/login','POST',{name:'open atlas',password:'abc123'});
   assert.equal((await guest.json('/api/map')).value.role,'edit');
+  await guest.json('/api/clan/password','POST',{current:'abc123',next:'new789',ownerCode:'other6'},403);
+  await owner.json('/api/clan/password','POST',{current:'abc123',next:'new789',ownerCode:'own427'});
+  await guest.json('/api/clan/login','POST',{name:'open atlas',password:'abc123'},401);
+  await guest.json('/api/clan/login','POST',{name:'open atlas',password:'new789'});
  }finally{await site.close();}
 });
 test('archive import is isolated, append-only, atomic, and repeatable without duplicates',async()=>{
