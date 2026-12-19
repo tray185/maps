@@ -4,7 +4,7 @@ const token=null;
 const labels={held:'Захватили',lost:'Потеряли',failed:'Не взяли',war:'Осада',unknown:'Итог неизвестен',plan:'Цель'};
 
 const today=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
-let data,active,tab='map',editing=null,linkValues={},schematic=[],original=[];
+let data,active,tab='map',editing=null,linkValues={},schematic=[],original=[],neighbors=new Map();
 function el(tag,txt,parent){const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(parent)parent.append(n);return n;}
 function svg(tag,attrs,parent){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.append(n);return n;}
 function route(t){return location.origin+location.pathname+'#'+t;}
@@ -65,6 +65,22 @@ function cityScheme(cities,verified){
   }));
   return gridRegions(cells,X,Y,open,false);
 }
+function neighborIndex(grid,cities){
+  const adjacent=new Map(cities.map(c=>[c.id,new Set()]));
+  const n=grid?.n,ids=grid?.ids;
+  if(!Number.isSafeInteger(n)||n<1||!Array.isArray(ids)||ids.length!==n*n)return adjacent;
+  function link(a,b){
+    if(a!==b&&a!==0&&b!==0&&adjacent.has(a)&&adjacent.has(b)){
+      adjacent.get(a).add(b);adjacent.get(b).add(a);
+    }
+  }
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const i=y*n+x,a=ids[i];
+    if(x+1<n)link(a,ids[i+1]);
+    if(y+1<n)link(a,ids[i+n]);
+  }
+  return adjacent;
+}
 function originalScheme(cities,grid){
   const {n,bs,ids}=grid;
   const axis=Array.from({length:Math.min(n,Math.ceil(999/bs))+1},(_,i)=>Math.min(999,i*bs));
@@ -102,12 +118,15 @@ function draw(){
   const standard=1/px;
   const shown=data.cities.filter(match);
   const pointsById=new Map(data.cities.map(c=>[c.id,c]));
+  const near=neighbors.get(active?.id);
   const pointList=pts=>pts.map(([x,y])=>x+','+(1000-y)).join(' ');
-  for(const p of data.grid?original:[...($('onlyVerified').checked?[]:schematic),...data.polygons]){
+  const regions=data.grid?original:[...($('onlyVerified').checked?[]:schematic),...data.polygons];
+  const layerRank=id=>id===active?.id?2:near?.has(id)?1:0;
+  for(const p of [...regions].sort((a,b)=>layerRank(a.cityId)-layerRank(b.cityId))){
     const c=pointsById.get(p.cityId);if(!c)continue;
     const approx=!p.points&&!p.official,state=territoryState(c.id),tag=p.points?'polygon':'path';
     const fill=p.points?{points:pointList(p.points)}:{d:p.fill},edge=p.points?fill:{d:p.edges};
-    const region=svg('g',{'data-city':c.id,'data-ownership':state,'data-geometry':approx?'schematic':'verified',class:'territory'+(c===active?' territory-active':'')},borders);
+    const region=svg('g',{'data-city':c.id,'data-ownership':state,'data-geometry':approx?'schematic':'verified',class:'territory'+(c===active?' territory-active':'')+(near?.has(c.id)?' territory-neighbor':'')},borders);
     svg(tag,{...fill,class:'territory-fill'},region);
     if(state==='past')svg(tag,{...fill,fill:'url(#previously-held)',class:'territory-hatch'},region);
     svg(tag,{...edge,class:'territory-edge','vector-effect':'non-scaling-stroke'},region);
@@ -115,27 +134,28 @@ function draw(){
     region.onclick=()=>pickCity(c);
   }
   const metrics=document.createElement('canvas').getContext('2d');
-  metrics.font='750 15px system-ui, sans-serif';
+  const nameFont=12,nameHeight=20,namePad=7;
+  metrics.font='750 '+nameFont+'px system-ui, sans-serif';
   const occupied=[];
   const markerBoxes=shown.map(c=>[c,c.x*px-10,(1000-c.y)*px-14,20,36]);
-  const intersects=(a,b)=>a[0]<b[0]+b[2]+3&&a[0]+a[2]+3>b[0]&&a[1]<b[1]+b[3]+3&&a[1]+a[3]+3>b[1];
-  const maxNameBox=Math.max(130,Math.min(315,Math.min(r.width,r.height)-24));
+  const intersects=(a,b)=>a[0]<b[0]+b[2]+2&&a[0]+a[2]+2>b[0]&&a[1]<b[1]+b[3]+2&&a[1]+a[3]+2>b[1];
+  const maxNameBox=Math.max(106,Math.min(255,Math.min(r.width,r.height)-20));
   const candidates=[...shown].sort((a,b)=>a===active?-1:b===active?1:b.lv-a.lv);
   const placements=new Map();
   for(const c of candidates){
     const x=c.x*px,y=(1000-c.y)*px;
-    const w=Math.min(maxNameBox,Math.ceil(metrics.measureText(c.name).width)+38);
+    const w=Math.min(maxNameBox,Math.ceil(metrics.measureText(c.name).width)+namePad*2);
     const left=Math.max(-17,Math.min(x-w/2,1000*px+17-w));
     // Keep the entire name on the map, including the cities near the southern edge.
-    const top=y+50>1000*px+15?y-44:y+23;
-    const box=[left,top,w,25];
-    if(c===active||((r.width>=680||shown.length<=5)&&!occupied.some(b=>intersects(box,b))&&!markerBoxes.some(([other,...b])=>other!==c&&intersects(box,b)))){
+    const top=y+22+nameHeight>1000*px+15?y-nameHeight-18:y+22;
+    const box=[left,top,w,nameHeight];
+    if(c===active||(!occupied.some(b=>intersects(box,b))&&!markerBoxes.some(([other,...b])=>other!==c&&intersects(box,b)))){
       occupied.push(box);placements.set(c.id,{w,dx:left-x,dy:top-y});
     }
   }
   for(const c of [...shown].sort((a,b)=>Number(a===active)-Number(b===active))){
     const isActive=c===active,s=standard;
-    const g=svg('g',{transform:'translate('+c.x+' '+(1000-c.y)+') scale('+s+')',class:'marker is-'+territoryState(c.id)+(isActive?' is-active':''),'data-city':c.id,role:'button',tabindex:'0','aria-label':c.name+(c.lv<7?' · уровень '+c.lv:'')},layer);
+    const g=svg('g',{transform:'translate('+c.x+' '+(1000-c.y)+') scale('+s+')',class:'marker is-'+territoryState(c.id)+(isActive?' is-active':'')+(near?.has(c.id)?' marker-neighbor':''),'data-city':c.id,role:'button',tabindex:'0','aria-label':c.name+(c.lv<7?' · уровень '+c.lv:'')},layer);
     svg('title',{},g).textContent=c.name+(c.lv<7?' · уровень '+c.lv:'')+' · '+status(c.id);
     if(c.lv<7)svg('use',{href:'#castle',x:0,y:-4,class:'city-icon'},g);
     else svg('text',{x:0,y:0,fill:'#b27a2f',class:'rank','font-size':19,'text-anchor':'middle'},g).textContent=c.id===7000?'♛':'♜';
@@ -147,10 +167,10 @@ function draw(){
     const p=placements.get(c.id);
     if(p){
       const plaque=svg('g',{class:'city-label',transform:'translate('+p.dx+' '+p.dy+')'},g);
-      svg('rect',{x:0,y:0,width:p.w,height:25,rx:5,fill:'#33465b',stroke:'#e9dac7','stroke-width':1,class:'city-sign'},plaque);
+      svg('rect',{x:0,y:0,width:p.w,height:nameHeight,rx:4,fill:'#33465b',stroke:'#e9dac7','stroke-width':1,class:'city-sign'},plaque);
       const measured=metrics.measureText(c.name).width;
-      const attrs={x:p.w/2,y:17,fill:'#fff8eb','text-anchor':'middle','font-size':15,class:'city-name'};
-      if(measured>p.w-15)Object.assign(attrs,{textLength:p.w-15,lengthAdjust:'spacingAndGlyphs'});
+      const attrs={x:p.w/2,y:14,fill:'#fff8eb','text-anchor':'middle','font-size':nameFont,class:'city-name'};
+      if(measured>p.w-2*namePad)Object.assign(attrs,{textLength:p.w-2*namePad,lengthAdjust:'spacingAndGlyphs'});
       svg('text',attrs,plaque).textContent=c.name;
     }
     g.onclick=()=>pickCity(c);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pickCity(c);}};
@@ -181,8 +201,28 @@ function showCity(){
   if(!active){el('p','Выберите город.',pane);return;}
   const c=active;
   el('div',c.lv===7?'Особый объект':'Город · уровень '+c.lv,pane).className='kicker';
-  el('h2',c.name,pane);el('p','X '+c.x+' · Y '+c.y+' · '+status(c.id),pane);
+  const title=el('h2',c.name,pane);title.tabIndex=-1;
+  const ownership=territoryState(c.id);
+  const badge=el('span',({ours:'Наш',other:'Не отмечен нашим',past:'Брали раньше'})[ownership],pane);
+  badge.className='ownership-badge';badge.dataset.ownership=ownership;
+  el('p','X '+c.x+' · Y '+c.y+' · '+status(c.id),pane);
   const a=el('a','Открыть в игре ↗',pane);a.href='https://t.me/emberwing_emb_bot?startapp=map_'+c.x+'_'+c.y;a.target='_blank';a.rel='noopener noreferrer';
+  const section=el('section',null,pane);section.className='city-neighbors';section.setAttribute('aria-labelledby','city-neighbors-heading');
+  const heading=el('h3','Соседние города',section);heading.id='city-neighbors-heading';
+  const near=neighbors.get(c.id);
+  const cities=data.cities.filter(other=>near?.has(other.id)).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+  if(cities.length){
+    const row=el('div',null,section);row.className='city-neighbor-list';
+    for(const other of cities){
+      const b=el('button',other.name,row);b.type='button';b.dataset.neighborId=other.id;
+      b.onclick=()=>{
+        if(!match(other)){$('q').value='';$('lv').value='';}
+        tab='map';pickCity(other);$('city').querySelector('h2')?.focus({preventScroll:true});
+      };
+    }
+  }else{
+    el('p',data.grid?'Общих границ с другими городами нет.':'Нет точных данных о границах.',section).className='dim';
+  }
   if(data.role!=='read'){
     const existing=hist(c.id).find(e=>e.id===editing);
     el('h3',existing?'Правка записи':'Записать событие',pane);
@@ -209,7 +249,15 @@ function showCity(){
   }
   if(!hist(c.id).length)el('p','Здесь пока нет записей.',pane).className='dim';
 }
+function territoryCounts(){
+  const counts={ours:0,other:0,past:0};
+  for(const p of original)counts[territoryState(p.cityId)]++;
+  for(const [id,state] of [['countOurs','ours'],['countOther','other'],['countPast','past']]){
+    const n=$(id);if(n)n.textContent=data.grid?counts[state]:'';
+  }
+}
 function render(){
+  territoryCounts();
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
   $('map').hidden=tab!=='map';$('territoryLegend').hidden=tab!=='map';$('table').hidden=tab==='map';$('geo').hidden=tab!=='map';
   if(tab==='map')draw();else drawList();showCity();
@@ -221,6 +269,7 @@ async function init(){
     $('links').hidden=true;$('logout').hidden=false;$('board').hidden=false;
     if(data.grid){
       original=originalScheme(data.cities,data.grid);
+      neighbors=neighborIndex(data.grid,data.cities);
       $('verified').hidden=true;$('approxLegend').hidden=true;
     }else schematic=cityScheme(data.cities,data.polygons);
     const covered=new Set(data.polygons.map(p=>p.cityId)).size;
