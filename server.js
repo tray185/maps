@@ -37,7 +37,7 @@ async function body(req,max=16384){
   try{const v=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(v && !Array.isArray(v)&&typeof v==='object')return v;}catch{}
   bad(400,'Некорректная запись.');
 }
-function makeServer({dbPath=':memory:',createKey='',secureCookies=false,publicOrigin='',legacyCreate=false,geometryPath,trustProxy=false,sessionSeconds=43200,rememberSeconds=30*86400}={}){
+function makeServer({dbPath=':memory:',createKey='',secureCookies=false,publicOrigin='',legacyCreate=false,geometryPath,trustProxy=false,sessionSeconds=43200,rememberSeconds=30*86400,botReadToken=""}={}){
   const geo=geography(geometryPath), ids=new Set(geo.cities.map(c=>c.id));
   const html=fs.readFileSync(path.join(webRoot,'index.html'),'utf8').replace(/(<html\b[^>]*?)\s+data-static(?=[\s>])/i,'$1 data-shared');
   if(!/<html\b[^>]*\bdata-shared(?=[\s>])/i.test(html))throw Error('Missing Atlas HTML mode marker');
@@ -138,6 +138,30 @@ function makeServer({dbPath=':memory:',createKey='',secureCookies=false,publicOr
       // trusted reverse proxy, and the backend is unreachable directly from the Internet.
       const forwarded=trustProxy&&req.headers['x-forwarded-for']?.split(',').at(-1).trim();
       const ip=forwarded&&require('node:net').isIP(forwarded)?forwarded:req.socket.remoteAddress||'local';
+      // Isolated reader, never a map session or a share credential.
+      if(p==='/api/bot/v1/snapshot'){
+        const supplied=req.headers.authorization||'';
+        if(method!=='GET'||req.url!==p||!/^[a-f0-9]{64}$/.test(botReadToken)||
+           !eq(supplied,'AtlasRead '+botReadToken))bad(404,'Недоступно.');
+        lim('atlas-bot',120,60000);
+        const clan=stmt('SELECT map_id FROM clan_login WHERE name_key=?').get('dracarys');
+        if(!clan)bad(404,'Недоступно.');
+        const rows=stmt('SELECT city_id AS cityId,kind,day FROM events WHERE map_id=? ORDER BY day DESC,id DESC').all(clan.map_id);
+        const summaries=new Map();
+        for(const row of rows){
+          const {cityId,kind,day}=row;
+          if(!summaries.has(cityId))summaries.set(cityId,{cityId,last:kind,day});
+          const item=summaries.get(cityId);
+          if(kind==='held'||kind==='lost'){
+            if(!item.ownership){item.ownership=kind;item.ownershipDay=day;}
+            item.firstEvidence=day;
+          }
+          if(kind==='failed'&&!item.failed)item.failed=day;
+        }
+        const cities=geo.cities.map(({id,name,lv,x,y})=>({id,name,lv,x,y}));
+        return send(200,{version:1,scope:'dracarys',asOf:new Date().toISOString(),
+          cities,grid:geo.grid,records:[...summaries.values()]});
+      }
       if(p==='/api/clan/check'&&method==='POST'){
         lim('check:'+ip,120,60000);
         const [,key]=normalizeName((await body(req)).name);
@@ -304,5 +328,5 @@ if(require.main===module){
   if(production&&!openRegistration&&createKey.length<24)throw Error('Set ATLAS_CREATE_KEY (at least 24 characters) or explicitly allow open registration with ATLAS_OPEN_REGISTRATION=1.');
   if(production&&(!publicOrigin.startsWith('https://')||new URL(publicOrigin).origin!==publicOrigin))throw Error('Set ATLAS_PUBLIC_ORIGIN to the exact HTTPS origin without a trailing slash.');
   const dbPath=process.env.ATLAS_DB||path.join(appRoot,'private','atlas.sqlite');
-  makeServer({dbPath,createKey,secureCookies:production||process.env.ATLAS_SECURE_COOKIES==='1',publicOrigin,trustProxy:process.env.ATLAS_TRUST_PROXY==='1'}).listen(port,host,()=>console.log('Emberwing Atlas: http://'+host+':'+port+'/'));
+  makeServer({dbPath,createKey,botReadToken:process.env.ATLAS_DRACARYS_READ_TOKEN||'',secureCookies:production||process.env.ATLAS_SECURE_COOKIES==='1',publicOrigin,trustProxy:process.env.ATLAS_TRUST_PROXY==='1'}).listen(port,host,()=>console.log('Emberwing Atlas: http://'+host+':'+port+'/'));
 }
